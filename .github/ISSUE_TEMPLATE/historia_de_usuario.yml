@@ -1,0 +1,55 @@
+name: Historia de usuario
+description: Una funcionalidad vista desde el usuario, con criterios de aceptación
+title: "[HU] "
+labels: ["historia"]
+body:
+  - type: textarea
+    id: historia
+    attributes:
+      label: Historia
+      description: Como [rol] quiero [acción] para [beneficio]
+      placeholder: Como operador quiero reportar una falla con una nota de voz para no tener que llenar un formulario
+    validations:
+      required: true
+  - type: textarea
+    id: criterios
+    attributes:
+      label: Criterios de aceptación
+      description: Formato Dado / Cuando / Entonces, uno por línea
+      placeholder: |
+        Dado que escaneé el QR de una máquina
+        Cuando grabo una nota de voz de menos de 60 segundos
+        Entonces veo un borrador del reporte que puedo corregir antes de enviar
+    validations:
+      required: true
+  - type: dropdown
+    id: modulo
+    attributes:
+      label: Módulo
+      options:
+        - Mantenimientos
+        - Usuarios y roles
+        - Documentos técnicos
+        - Reportes y QR
+        - IA
+        - Sensores y semáforo
+        - Notificaciones
+        - Frontend
+        - Infraestructura
+    validations:
+      required: true
+  - type: dropdown
+    id: prioridad
+    attributes:
+      label: Prioridad (MoSCoW)
+      options:
+        - Must
+        - Should
+        - Could
+    validations:
+      required: true
+  - type: textarea
+    id: notas
+    attributes:
+      label: Notas técnicas
+      description: Endpoints, eventos, tablas o reglas de negocio involucradas

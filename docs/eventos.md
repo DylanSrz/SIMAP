@@ -1,0 +1,33 @@
+# Contrato de eventos (borrador)
+
+`simap-core` publica eventos en RabbitMQ y `simap-notifications` los consume. Cualquier cambio a este contrato entra por Pull Request.
+
+- Exchange: `simap.events` (tipo `topic`)
+- Cola de notificaciones: `simap.notifications`, con cola de mensajes fallidos `simap.notifications.dlq`
+- Formato: JSON con `eventId`, `type`, `occurredAt` (ISO 8601) y `data`
+
+| Routing key | Cuándo se publica | Campos de `data` |
+| --- | --- | --- |
+| `usuario.creado` | El administrador crea un usuario | `userId`, `nombre`, `email`, `enlaceActivacion` |
+| `anomalia.reportada` | Un operador envía un reporte | `reporteId`, `maquinaId`, `maquinaNombre`, `severidad`, `resumen` |
+| `orden.asignada` | El supervisor asigna un técnico | `ordenId`, `maquinaNombre`, `tipo`, `tecnicoEmail`, `fechaProgramada` |
+| `orden.estado_cambiado` | Una orden cambia de estado | `ordenId`, `estadoAnterior`, `estadoNuevo`, `destinatarios` |
+| `mantenimiento.proximo` | Un preventivo vence en las próximas 48 horas | `ordenId`, `maquinaNombre`, `fechaProgramada`, `tecnicoEmail` |
+| `alerta.salud` | Una máquina pasa a amarillo o rojo | `maquinaId`, `maquinaNombre`, `puntaje`, `color`, `factores` |
+
+Ejemplo:
+
+```json
+{
+  "eventId": "5b1c...",
+  "type": "orden.asignada",
+  "occurredAt": "2026-12-15T14:30:00Z",
+  "data": {
+    "ordenId": 42,
+    "maquinaNombre": "Motor bomba 3",
+    "tipo": "CORRECTIVA",
+    "tecnicoEmail": "tecnico@planta.com",
+    "fechaProgramada": "2026-12-16"
+  }
+}
+```
