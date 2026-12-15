@@ -32,54 +32,37 @@ Flujo que debe funcionar de punta a punta en la demo:
 
 ## Arquitectura
 
-Arquitectura de **microservicios desacoplados** (6 microservicios) manteniendo arquitectura hexagonal dentro de cada servicio (ver ADRs 0003, 0004 y 0005).
-
-### Microservicios
-
-| # | Microservicio | Tecnología | Responsabilidad | Carpeta |
-| --- | --- | --- | --- | --- |
-| 1 | Backend core | Spring Boot 3, Java 21 | Dominio principal de negocio (usuarios, máquinas, documentos, mantenimientos, reportes/QR, semáforo) | `apps/simap-core` |
-| 2 | Notificaciones | NestJS, TypeScript | Plantillas, envío de correos (Amazon SES) y reintentos | `apps/simap-notifications` |
-| 3 | Receptor de eventos | RabbitMQ (consumidor/despachador dedicado) | Recepción, validación, enrutamiento, idempotencia y manejo de DLQ sobre `simap.events` | `apps/` (por crear) |
-| 4 | Servicio de IA | QVAC | Transcripción/estructuración de voz y asistente técnico sobre índices de manuales | `apps/` (por crear) |
-| 5 | Auditor de IA | Promptfoo + Langfuse | Evaluación/pruebas de prompts y red teaming (Promptfoo); trazabilidad, tokens, latencia y auditoría en ejecución (Langfuse) | `apps/` (por crear) |
-| 6 | Auditor de señales MQTT | Servicio dedicado sobre broker MQTT | Suscripción, validación, detección de anomalías y auditoría de señales IoT (ESP32 y simulador) | `apps/` (por crear) |
-
-### Componentes de soporte e infraestructura
-
 | Componente | Tecnología | Carpeta |
 | --- | --- | --- |
+| Backend principal | Spring Boot 3, Java 21 | `apps/simap-core` |
+| Notificaciones | NestJS, TypeScript | `apps/simap-notifications` |
 | Frontend | SPA responsive (framework por decidir) | `apps/web` |
-| Bus de eventos | RabbitMQ, exchange `simap.events` (topic) | ver `docs/eventos.md` |
-| Telemetría de sensores | MQTT, tópico `simap/maquinas/<codigo>/lecturas` | `hardware` |
-| Base de datos | PostgreSQL (JSONB para campos variables y auditoría) | `infra` |
+| Eventos de estado | RabbitMQ, exchange `simap.events` (topic) | ver `docs/eventos.md` |
+| Lecturas de sensores | MQTT, tópico `simap/maquinas/<codigo>/lecturas` | `hardware` |
+| Base de datos | PostgreSQL (JSONB para campos variables) | `infra` |
 | Archivos | S3 (PDF, facturas, notas de voz) | — |
 | Correo | Amazon SES | — |
+| IA | Spring AI: Gemini en desarrollo, OpenAI en producción | `apps/simap-core` |
 | Nube | AWS: EC2 con Docker Compose, RDS, S3, SES | `infra` |
 
-Decisiones registradas en `docs/adr/`:
-- `0001`: hexagonal con dos servicios (reemplazada por `0003` en topología; se conserva hexagonal por servicio).
-- `0002`: solo PostgreSQL.
-- `0003`: arquitectura de microservicios desacoplados (6 servicios).
-- `0004`: servicio de IA con QVAC y servicio auditor de IA con Promptfoo y Langfuse.
-- `0005`: receptor de eventos con RabbitMQ y servicio auditor de señales MQTT.
+Decisiones registradas en `docs/adr/` (0001 hexagonal con dos servicios, 0002 solo PostgreSQL).
 
 ### Reglas de arquitectura hexagonal (obligatorias)
 
-Cada módulo de `simap-core` y los demás microservicios con lógica de dominio siguen esta estructura:
+Cada módulo de `simap-core` y el servicio `simap-notifications` siguen esta estructura:
 
 ```
 <modulo>/
   domain/          entidades, value objects y reglas de negocio. Sin Spring, sin JPA, sin NestJS
   application/     casos de uso y puertos (interfaces de entrada y salida)
-  infrastructure/  adaptadores: controladores REST, repositorios JPA, MQTT, RabbitMQ, QVAC, S3
+  infrastructure/  adaptadores: controladores REST, repositorios JPA, MQTT, RabbitMQ, IA, S3
 ```
 
 - Las dependencias apuntan hacia adentro: `infrastructure` → `application` → `domain`. El dominio nunca importa nada de afuera.
 - Las entidades JPA viven en `infrastructure` y se mapean a entidades de dominio.
-- Todo servicio externo (QVAC, correo, S3, MQTT, RabbitMQ, Langfuse) se usa a través de un puerto.
-- `simap-core` no llama a `simap-notifications` por HTTP: los eventos pasan por RabbitMQ y el receptor de eventos.
-- Módulos de `simap-core`: usuarios y roles, máquinas y componentes, documentos técnicos, mantenimientos, reportes y QR, lecturas y semáforo. Las capacidades de IA, auditoría de IA, recepción de eventos RabbitMQ y auditoría de señales MQTT viven en sus propios microservicios.
+- Todo servicio externo (LLM, correo, S3, MQTT, RabbitMQ) se usa a través de un puerto.
+- `simap-core` no llama a `simap-notifications` por HTTP: publica eventos en RabbitMQ.
+- Módulos de `simap-core`: usuarios y roles, máquinas y componentes, documentos técnicos, mantenimientos, reportes y QR, lecturas y semáforo, asistente IA.
 
 ## Alcance del MVP
 
@@ -123,11 +106,10 @@ Tablas del core: `usuario`, `rol`, `permiso`, `rol_permiso`, `area`, `maquina` (
 
 ## IA en el producto
 
-- La inferencia vive en el **microservicio de IA con QVAC** (ver ADR 0004), desacoplado de `simap-core`.
 - Uso principal: convertir la nota de voz del operador en un reporte estructurado (JSON validado con esquema). El navegador captura con `noiseSuppression` activado.
 - El informe de cierre del técnico reutiliza el mismo flujo de voz.
-- El asistente del técnico envía al modelo solo la pregunta, datos de la máquina y los índices de sus manuales; responde con documento y página. Nunca se envía un PDF completo.
-- El **servicio auditor de IA** valida calidad y regresiones con **Promptfoo** y registra trazas, tokens, modelo, latencia y usuario con **Langfuse** (complementando el registro de consumo en `ai_usage`). Timeout y respuesta de respaldo si la inferencia falla.
+- El asistente del técnico envía al LLM solo la pregunta, datos de la máquina y los índices de sus manuales; responde con documento y página. Nunca se envía un PDF completo.
+- Toda llamada registra tokens, modelo, latencia y usuario en `ai_usage`. Timeout y respuesta de respaldo si el proveedor falla.
 - El semáforo no usa IA: es un cálculo determinista.
 
 ## Convenciones de trabajo

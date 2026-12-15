@@ -1,6 +1,6 @@
 # ADR 0001: Arquitectura hexagonal con dos servicios
 
-- Estado: reemplazada por [ADR 0003](0003-arquitectura-microservicios.md) (se mantiene la arquitectura hexagonal por servicio)
+- Estado: aceptada
 - Fecha: 2026-12-10
 
 ## Contexto
