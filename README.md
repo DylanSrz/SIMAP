@@ -15,10 +15,16 @@ Proyecto integrador de la Ruta Avanzada de [Riwi](https://riwi.io), Barranquilla
 
 ## Arquitectura
 
-| Componente | Tecnología | Carpeta |
+SIMAP usa una **arquitectura de microservicios desacoplados** (6 microservicios), aplicando arquitectura hexagonal en los servicios de negocio:
+
+| Componente / Microservicio | Tecnología | Carpeta |
 | --- | --- | --- |
-| Backend principal | Spring Boot 3, Java 21, arquitectura hexagonal por módulos | `apps/simap-core` |
-| Microservicio de notificaciones | NestJS, TypeScript, arquitectura hexagonal | `apps/simap-notifications` |
+| 1. Backend core | Spring Boot 3, Java 21, arquitectura hexagonal por módulos | `apps/simap-core` |
+| 2. Notificaciones | NestJS, TypeScript, arquitectura hexagonal | `apps/simap-notifications` |
+| 3. Receptor de eventos | RabbitMQ (servicio dedicado de recepción y enrutamiento) | `apps/` (por crear) |
+| 4. Servicio de IA | QVAC | `apps/` (por crear) |
+| 5. Auditor de IA | Promptfoo + Langfuse | `apps/` (por crear) |
+| 6. Auditor de señales MQTT | Servicio dedicado sobre broker MQTT | `apps/` (por crear) |
 | Frontend | SPA responsive | `apps/web` |
 | Mensajería | RabbitMQ (eventos de estado), MQTT (lecturas de sensores) | `infra` |
 | Base de datos | PostgreSQL (JSONB para lecturas y auditoría) | `infra` |

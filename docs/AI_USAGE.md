@@ -5,3 +5,4 @@ El enunciado del proyecto exige usar IA en el desarrollo de forma responsable y 
 | Fecha | Integrante | Herramienta | Para qué | Qué se verificó a mano | PR o issue |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-10 | Dylan | Claude | Plan del proyecto, propuesta del producto y estructura inicial del repositorio | Revisión del equipo en las reuniones del 9 y 10 de diciembre | — |
+| 2026-12-15 | Mateo | Antigravity | Redacción de ADRs `0003`–`0005` sobre arquitectura de 6 microservicios, actualización de documentación del repo y ampliación del borrador en Notion | Revisión de microservicios y tecnologías acordadas en reunión de equipo del 15 de diciembre | — |
