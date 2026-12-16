@@ -43,9 +43,9 @@ Arquitectura de **microservicios desacoplados** (5 microservicios) manteniendo a
 | --- | --- | --- | --- | --- | --- |
 | 1 | Backend core | Spring Boot 3, Java 21 | Dominio principal de negocio (usuarios, áreas, máquinas, documentos, mantenimientos, reportes/QR, semáforo) | `apps/simap-core` | Mateo, Valentina, Juan |
 | 2 | Notificaciones | NestJS, TypeScript | Plantillas, envío de correos (Amazon SES) y reintentos | `apps/simap-notifications` | Dylan |
-| 3 | Receptor de eventos | RabbitMQ (lenguaje por definir) | Recepción, validación, enrutamiento, idempotencia y manejo de DLQ sobre `simap.events` | `apps/simap-events` (propuesta) | Dylan |
+| 3 | Receptor de eventos | NestJS + TypeScript sobre RabbitMQ | Recepción, validación, enrutamiento, idempotencia y manejo de DLQ sobre `simap.events` | `apps/simap-events` (propuesta) | Dylan |
 | 4 | Servicio de IA | Python + QVAC (API compatible con OpenAI) | Transcripción/estructuración de voz y asistente técnico sobre índices de manuales | `apps/simap-ai` (propuesta) | Mateo |
-| 5 | Auditor de IA | Promptfoo + Langfuse | Evaluación/pruebas de prompts y red teaming (Promptfoo); trazabilidad, tokens, latencia y auditoría en ejecución (Langfuse) | `apps/simap-ai-audit` (propuesta) | Mateo |
+| 5 | Auditor de IA | Python + Promptfoo + Langfuse | Evaluación/pruebas de prompts y red teaming (Promptfoo); trazabilidad, tokens, latencia y auditoría en ejecución (Langfuse) | `apps/simap-ai-audit` (propuesta) | Mateo |
 
 El auditor de señales MQTT propuesto en el ADR 0005 se descartó el 16 de diciembre (ADR 0007): `simap-core` se suscribe a Mosquitto con Spring Integration MQTT y guarda las lecturas; las lecturas no pasan por RabbitMQ.
 
@@ -172,7 +172,7 @@ Criterio para clasificaciones (propuesta de Jesús del 14 de diciembre, a decidi
 
 ## Por decidir
 
-- Lenguaje del receptor de eventos y del auditor de IA, y la carpeta definitiva de cada servicio nuevo en `apps/`.
+- Carpeta definitiva de cada servicio nuevo en `apps/` (propuestas en la tabla de arquitectura).
 - Dónde corre QVAC: qué modelo, cuánta RAM necesita y si cabe en la instancia de AWS; si no, cómo se ejecuta en la demo.
 - Idioma de los identificadores del código (el modelo de datos está en español).
 
@@ -188,4 +188,4 @@ Criterio para clasificaciones (propuesta de Jesús del 14 de diciembre, a decidi
 | 15 dic | Arquitectura de 6 microservicios; IA con QVAC; auditoría de IA con Promptfoo y Langfuse; receptor de eventos y auditor MQTT; nueva tabla de responsabilidades; identidad visual en Figma | ADRs 0003 a 0005, Notion, Slack |
 | 16 dic | Se descarta el auditor de señales MQTT (quedan 5 microservicios); MQTT no publica eventos en RabbitMQ; solo órdenes preventivas y correctivas | Hilo de Slack #todo-simap, ADR 0007 |
 | 16 dic | Alcance del MVP: solo motores eléctricos, con modelo de datos genérico (`maquina` + `tipo_maquina`) para sumar generadores y transformadores en el futuro. Confirmado por el PO | Hilo de Slack #todo-simap |
-| 16 dic | Dueños: receptor de eventos, Dylan; servicio de IA y auditor de IA, Mateo. El servicio de IA se hace en Python | Hilo de Slack #todo-simap |
+| 16 dic | Dueños: receptor de eventos, Dylan; servicio de IA y auditor de IA, Mateo. Lenguajes: receptor de eventos en NestJS; servicio de IA y auditor de IA en Python | Hilo de Slack #todo-simap |

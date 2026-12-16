@@ -22,9 +22,9 @@ SIMAP usa una **arquitectura de microservicios desacoplados** (5 microservicios)
 | --- | --- | --- |
 | 1. Backend core | Spring Boot 3, Java 21, arquitectura hexagonal por módulos | `apps/simap-core` |
 | 2. Notificaciones | NestJS, TypeScript, arquitectura hexagonal | `apps/simap-notifications` |
-| 3. Receptor de eventos | RabbitMQ (servicio dedicado de recepción y enrutamiento) | `apps/simap-events` (propuesta) |
-| 4. Servicio de IA | QVAC, API compatible con OpenAI | `apps/simap-ai` (propuesta) |
-| 5. Auditor de IA | Promptfoo + Langfuse | `apps/simap-ai-audit` (propuesta) |
+| 3. Receptor de eventos | NestJS, TypeScript y RabbitMQ (recepción y enrutamiento de eventos) | `apps/simap-events` (propuesta) |
+| 4. Servicio de IA | Python y QVAC, API compatible con OpenAI | `apps/simap-ai` (propuesta) |
+| 5. Auditor de IA | Python, Promptfoo y Langfuse | `apps/simap-ai-audit` (propuesta) |
 | Frontend | Angular, TypeScript y Tailwind CSS | `apps/web` |
 | Mensajería | RabbitMQ (eventos de estado), MQTT (lecturas de sensores) | `infra` |
 | Base de datos | PostgreSQL (JSONB para lecturas y auditoría) | `infra` |
