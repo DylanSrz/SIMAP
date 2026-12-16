@@ -4,7 +4,7 @@ Este archivo es la fuente de contexto para cualquier asistente de IA que trabaje
 
 ## Qué es SIMAP
 
-Sistema Inteligente de Mantenimiento y Análisis Predictivo. Aplicación web responsive para que plantas industriales pequeñas y medianas planifiquen, reporten y ejecuten el mantenimiento preventivo y correctivo de su maquinaria eléctrica, apoyado en el monitoreo de su condición (análisis predictivo: semáforo de salud y alertas). En la primera fase el alcance son los **motores eléctricos**: inventario a partir de los datos de su placa, clasificación por área de la planta, historial de fallas e intervenciones y monitoreo de temperatura y humedad con ESP32 (ver la página "Definición inicial del proyecto" en Notion). Es el proyecto integrador de la Ruta Avanzada de Riwi (Barranquilla), hecho por 5 personas en 4 sprints de una semana.
+Sistema Inteligente de Mantenimiento y Análisis Predictivo. Aplicación web responsive para que plantas industriales pequeñas y medianas planifiquen, reporten y ejecuten el mantenimiento preventivo y correctivo de su maquinaria eléctrica, apoyado en el monitoreo de su condición (análisis predictivo: semáforo de salud y alertas). En el MVP el alcance son los **motores eléctricos** (los generadores y transformadores quedan como funcionalidad futura; el modelo de datos ya los admite): inventario a partir de los datos de su placa, clasificación por área de la planta, historial de fallas e intervenciones y monitoreo de temperatura y humedad con ESP32 (ver la página "Definición inicial del proyecto" en Notion). Es el proyecto integrador de la Ruta Avanzada de Riwi (Barranquilla), hecho por 5 personas en 4 sprints de una semana.
 
 Flujo que debe funcionar de punta a punta en la demo:
 
@@ -31,7 +31,7 @@ Flujo que debe funcionar de punta a punta en la demo:
 | Jesús Lucena | @JesusLucena-png | Developer | Diseño, frontend, reporte rápido con QR y voz |
 | Juan Cañas | @JPCanas-dev | Developer | Usuarios, roles y permisos, banco de documentos |
 
-Responsabilidades acordadas el 15 de diciembre (tabla de Notion). Los dueños de los microservicios nuevos están en la tabla de arquitectura como propuesta hasta que el equipo los confirme.
+Responsabilidades acordadas el 15 de diciembre (tabla de Notion). Los dueños de los microservicios nuevos están en la tabla de arquitectura (confirmados el 16 de diciembre).
 
 ## Arquitectura
 
@@ -43,9 +43,9 @@ Arquitectura de **microservicios desacoplados** (5 microservicios) manteniendo a
 | --- | --- | --- | --- | --- | --- |
 | 1 | Backend core | Spring Boot 3, Java 21 | Dominio principal de negocio (usuarios, áreas, máquinas, documentos, mantenimientos, reportes/QR, semáforo) | `apps/simap-core` | Mateo, Valentina, Juan |
 | 2 | Notificaciones | NestJS, TypeScript | Plantillas, envío de correos (Amazon SES) y reintentos | `apps/simap-notifications` | Dylan |
-| 3 | Receptor de eventos | RabbitMQ (lenguaje por definir) | Recepción, validación, enrutamiento, idempotencia y manejo de DLQ sobre `simap.events` | `apps/simap-events` (propuesta) | Dylan (propuesto) |
-| 4 | Servicio de IA | QVAC (SDK en TypeScript o Python, API compatible con OpenAI) | Transcripción/estructuración de voz y asistente técnico sobre índices de manuales | `apps/simap-ai` (propuesta) | Mateo |
-| 5 | Auditor de IA | Promptfoo + Langfuse | Evaluación/pruebas de prompts y red teaming (Promptfoo); trazabilidad, tokens, latencia y auditoría en ejecución (Langfuse) | `apps/simap-ai-audit` (propuesta) | Mateo (propuesto) |
+| 3 | Receptor de eventos | RabbitMQ (lenguaje por definir) | Recepción, validación, enrutamiento, idempotencia y manejo de DLQ sobre `simap.events` | `apps/simap-events` (propuesta) | Dylan |
+| 4 | Servicio de IA | Python + QVAC (API compatible con OpenAI) | Transcripción/estructuración de voz y asistente técnico sobre índices de manuales | `apps/simap-ai` (propuesta) | Mateo |
+| 5 | Auditor de IA | Promptfoo + Langfuse | Evaluación/pruebas de prompts y red teaming (Promptfoo); trazabilidad, tokens, latencia y auditoría en ejecución (Langfuse) | `apps/simap-ai-audit` (propuesta) | Mateo |
 
 El auditor de señales MQTT propuesto en el ADR 0005 se descartó el 16 de diciembre (ADR 0007): `simap-core` se suscribe a Mosquitto con Spring Integration MQTT y guarda las lecturas; las lecturas no pasan por RabbitMQ.
 
@@ -126,7 +126,7 @@ Cada regla debe tener pruebas unitarias del dominio (JUnit 5 + Mockito en Java, 
 
 ## Modelo de datos (resumen)
 
-Tablas del core: `usuario`, `rol`, `permiso`, `rol_permiso`, `area`, `maquina` (incluye `token_qr` y los datos de placa del motor), `componente`, `documento_tecnico`, `documento_indice`, `orden_mantenimiento`, `orden_actividad`, `orden_repuesto`, `orden_servicio_externo`, `adjunto`, `orden_historial`, `reporte_anomalia`, `lectura_sensor` (JSONB `extra`), `alerta_predictiva`, `puntaje_salud`, `leccion_aprendida`, `ai_usage`, `auditoria` (esquema propio, solo inserciones). En `simap-notifications`: `notificacion`. Modelo en 3FN.
+Tablas del core: `usuario`, `rol`, `permiso`, `rol_permiso`, `area`, `tipo_maquina` (catálogo: en el MVP solo motor eléctrico), `maquina` (incluye `token_qr`, el tipo y los datos de placa), `componente`, `documento_tecnico`, `documento_indice`, `orden_mantenimiento`, `orden_actividad`, `orden_repuesto`, `orden_servicio_externo`, `adjunto`, `orden_historial`, `reporte_anomalia`, `lectura_sensor` (JSONB `extra`), `alerta_predictiva`, `puntaje_salud`, `leccion_aprendida`, `ai_usage`, `auditoria` (esquema propio, solo inserciones). En `simap-notifications`: `notificacion`. Modelo en 3FN.
 
 Criterio para clasificaciones (propuesta de Jesús del 14 de diciembre, a decidir por Valentina en el modelo de datos): valores cortos y estables como enums en el código (estado, prioridad, severidad, estado de aprobación); clasificaciones que crecen o necesitan más datos como tablas de catálogo (tipos de motor, tipos de falla, causas, síntomas, actividades, repuestos). La página "Investigación: Tipos de motores eléctricos" de Notion propone los campos normalizados del motor (`tipo_alimentacion`, `fases`, `principio_funcionamiento`, `construccion_rotor`, `sistema_control`) y los datos de placa.
 
@@ -172,9 +172,7 @@ Criterio para clasificaciones (propuesta de Jesús del 14 de diciembre, a decidi
 
 ## Por decidir
 
-- Alcance de equipos (en discusión en Slack): la propuesta es que el MVP cubra solo motores eléctricos, con un modelo de datos genérico (máquina + tipo de máquina) para sumar generadores y transformadores después sin rehacer nada. Lo confirma el PO.
-- Dueños definitivos del receptor de eventos y del auditor de IA.
-- Lenguaje de cada microservicio nuevo y su carpeta en `apps/`.
+- Lenguaje del receptor de eventos y del auditor de IA, y la carpeta definitiva de cada servicio nuevo en `apps/`.
 - Dónde corre QVAC: qué modelo, cuánta RAM necesita y si cabe en la instancia de AWS; si no, cómo se ejecuta en la demo.
 - Idioma de los identificadores del código (el modelo de datos está en español).
 
@@ -189,3 +187,5 @@ Criterio para clasificaciones (propuesta de Jesús del 14 de diciembre, a decidi
 | 14 dic | Propuesta de enums frente a catálogos para el modelo de datos | Slack #todo-simap |
 | 15 dic | Arquitectura de 6 microservicios; IA con QVAC; auditoría de IA con Promptfoo y Langfuse; receptor de eventos y auditor MQTT; nueva tabla de responsabilidades; identidad visual en Figma | ADRs 0003 a 0005, Notion, Slack |
 | 16 dic | Se descarta el auditor de señales MQTT (quedan 5 microservicios); MQTT no publica eventos en RabbitMQ; solo órdenes preventivas y correctivas | Hilo de Slack #todo-simap, ADR 0007 |
+| 16 dic | Alcance del MVP: solo motores eléctricos, con modelo de datos genérico (`maquina` + `tipo_maquina`) para sumar generadores y transformadores en el futuro. Confirmado por el PO | Hilo de Slack #todo-simap |
+| 16 dic | Dueños: receptor de eventos, Dylan; servicio de IA y auditor de IA, Mateo. El servicio de IA se hace en Python | Hilo de Slack #todo-simap |
