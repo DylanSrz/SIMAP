@@ -3,7 +3,7 @@
 Despliegue local con Docker Compose y despliegue en AWS (ver [ADR 0003](../docs/adr/0003-arquitectura-microservicios.md) y [ADR 0006](../docs/adr/0006-frontend-angular-y-despliegue-aws.md)):
 
 - AWS Amplify Hosting: frontend en Angular, desplegado desde `main`
-- EC2 con Docker Compose: los 6 microservicios (`simap-core`, `simap-notifications`, receptor de eventos RabbitMQ, servicio de IA con QVAC, auditor de IA con Promptfoo/Langfuse y auditor de señales MQTT), RabbitMQ y el broker MQTT (Mosquitto)
+- EC2 con Docker Compose: los microservicios (`simap-core`, `simap-notifications`, receptor de eventos RabbitMQ, servicio de IA con QVAC, auditor de IA con Promptfoo/Langfuse; el auditor de señales MQTT queda **(pospuesto)** fuera de scope), RabbitMQ y el broker MQTT (Mosquitto)
 - RDS PostgreSQL, S3 para PDF, facturas y notas de voz, SES para correo
 - GitHub Actions despliega en cada merge a `main`
 

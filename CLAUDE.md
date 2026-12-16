@@ -46,7 +46,7 @@ Arquitectura de **microservicios desacoplados** (6 microservicios) manteniendo a
 | 3 | Receptor de eventos | RabbitMQ (lenguaje por definir) | Recepción, validación, enrutamiento, idempotencia y manejo de DLQ sobre `simap.events` | `apps/simap-events` (propuesta) | Dylan (propuesto) |
 | 4 | Servicio de IA | QVAC (SDK en TypeScript o Python, API compatible con OpenAI) | Transcripción/estructuración de voz y asistente técnico sobre índices de manuales | `apps/simap-ai` (propuesta) | Mateo |
 | 5 | Auditor de IA | Promptfoo + Langfuse | Evaluación/pruebas de prompts y red teaming (Promptfoo); trazabilidad, tokens, latencia y auditoría en ejecución (Langfuse) | `apps/simap-ai-audit` (propuesta) | Mateo (propuesto) |
-| 6 | Auditor de señales MQTT | Servicio dedicado sobre broker MQTT (lenguaje por definir) | Suscripción, validación, detección de anomalías y auditoría de señales IoT (ESP32 y simulador) | `apps/simap-mqtt-audit` (propuesta) | Valentina (propuesto) |
+| 6 | Auditor de señales MQTT **(pospuesto)** | Servicio dedicado sobre broker MQTT (lenguaje por definir) | Suscripción, validación, detección de anomalías y auditoría de señales IoT (ESP32 y simulador) — *pospuesto, fuera de scope* | `apps/simap-mqtt-audit` (pospuesto) | Valentina (propuesto) |
 
 ### Componentes de soporte e infraestructura
 
@@ -65,7 +65,7 @@ Decisiones registradas en `docs/adr/`:
 - `0002`: solo PostgreSQL.
 - `0003`: arquitectura de microservicios desacoplados (6 servicios).
 - `0004`: servicio de IA con QVAC y servicio auditor de IA con Promptfoo y Langfuse.
-- `0005`: receptor de eventos con RabbitMQ y servicio auditor de señales MQTT.
+- `0005`: receptor de eventos con RabbitMQ y servicio auditor de señales MQTT (auditoría MQTT pospuesta, fuera de scope).
 - `0006`: frontend en Angular y despliegue en AWS (Amplify Hosting para el frontend, EC2 para los servicios).
 
 ### Reglas de arquitectura hexagonal (obligatorias)
@@ -83,7 +83,7 @@ Cada módulo de `simap-core` y los demás microservicios con lógica de dominio 
 - Las entidades JPA viven en `infrastructure` y se mapean a entidades de dominio.
 - Todo servicio externo (QVAC, correo, S3, MQTT, RabbitMQ, Langfuse) se usa a través de un puerto.
 - `simap-core` no llama a `simap-notifications` por HTTP: los eventos pasan por RabbitMQ y el receptor de eventos.
-- Módulos de `simap-core`: usuarios y roles, máquinas y componentes, documentos técnicos, mantenimientos, reportes y QR, lecturas y semáforo. Las capacidades de IA, auditoría de IA, recepción de eventos RabbitMQ y auditoría de señales MQTT viven en sus propios microservicios.
+- Módulos de `simap-core`: usuarios y roles, máquinas y componentes, documentos técnicos, mantenimientos, reportes y QR, lecturas y semáforo. Las capacidades de IA, auditoría de IA y recepción de eventos RabbitMQ viven en sus propios microservicios; la auditoría de señales MQTT queda **(pospuesta)** fuera del scope actual.
 
 ## Alcance del MVP
 

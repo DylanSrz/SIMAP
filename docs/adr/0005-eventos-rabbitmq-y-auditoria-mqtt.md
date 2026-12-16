@@ -1,6 +1,6 @@
 # ADR 0005: Receptor de eventos con RabbitMQ y servicio auditor de señales MQTT
 
-- Estado: aceptada
+- Estado: aceptada en parte (receptor de eventos RabbitMQ vigente; servicio auditor de señales MQTT **pospuesto**, fuera de scope)
 - Fecha: 2026-12-15
 - Relacionada con: [ADR 0003](0003-arquitectura-microservicios.md), [ADR 0002](0002-solo-postgresql.md)
 
@@ -17,7 +17,9 @@ Introducir **dos microservicios dedicados** para la capa de mensajería y teleme
 - Microservicio dedicado a recibir, validar el esquema, registrar y distribuir/enrutar los eventos del bus de mensajería **RabbitMQ** (exchange `simap.events` de tipo `topic` y sus colas/DLQ asociadas).
 - Desacopla a los productores (`simap-core`, servicios auditores, etc.) de los consumidores finales (`simap-notifications` y futuros consumidores), centralizando políticas de reintento, idempotencia por `eventId`, enrutamiento y manejo de mensajes fallidos (*dead-letter queues*).
 
-### 2. Servicio auditor de señales MQTT
+### 2. Servicio auditor de señales MQTT *(pospuesto)*
+
+> **Nota:** Esta capacidad queda **(pospuesta)** y no entrará en el scope actual del proyecto.
 
 - Microservicio dedicado a suscribirse a los tópicos del broker **MQTT** (`simap/maquinas/<codigo>/lecturas` y tópicos de estado de dispositivos).
 - Audita cada señal recibida (tanto del ESP32 físico como del simulador): valida estructura, marca de tiempo, rango esperado, frecuencia de envío, desconexiones o lecturas anómalas/corruptas antes de consolidar su trazabilidad y notificar eventos relevantes hacia el resto del sistema.

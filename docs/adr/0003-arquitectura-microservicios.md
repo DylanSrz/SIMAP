@@ -17,7 +17,7 @@ Adoptar una arquitectura de microservicios para todo el proyecto, compuesta por 
 3. **Receptor de eventos con RabbitMQ** — Servicio dedicado a recibir, validar y enrutar/despachar eventos de dominio que transitan por RabbitMQ, desacoplando a los productores y consumidores (ver [ADR 0005](0005-eventos-rabbitmq-y-auditoria-mqtt.md)).
 4. **Servicio de IA con QVAC** — Servicio dedicado a las capacidades de inteligencia artificial (transcripción/estructuración de reportes y asistente técnico sobre índices de manuales) ejecutadas con QVAC (ver [ADR 0004](0004-ia-qvac-y-auditoria-ia.md)).
 5. **Servicio auditor de IA con Promptfoo y Langfuse** — Servicio dedicado a evaluar prompts, detectar regresiones/riesgos (Promptfoo) y registrar observabilidad, trazas, tokens y latencia en ejecución (Langfuse) (ver [ADR 0004](0004-ia-qvac-y-auditoria-ia.md)).
-6. **Servicio auditor de señales MQTT** — Servicio dedicado a suscribirse al broker MQTT, validar, auditar y registrar la integridad de las señales enviadas por sensores ESP32 y simuladores (ver [ADR 0005](0005-eventos-rabbitmq-y-auditoria-mqtt.md)).
+6. **Servicio auditor de señales MQTT (pospuesto)** — Servicio dedicado a suscribirse al broker MQTT, validar, auditar y registrar la integridad de las señales enviadas por sensores ESP32 y simuladores (ver [ADR 0005](0005-eventos-rabbitmq-y-auditoria-mqtt.md)). *Nota: componente pospuesto, no entra en el scope actual.*
 
 ### Reglas transversales
 

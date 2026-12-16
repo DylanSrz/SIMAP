@@ -25,7 +25,7 @@ SIMAP usa una **arquitectura de microservicios desacoplados** (6 microservicios)
 | 3. Receptor de eventos | RabbitMQ (servicio dedicado de recepción y enrutamiento) | `apps/simap-events` (propuesta) |
 | 4. Servicio de IA | QVAC, API compatible con OpenAI | `apps/simap-ai` (propuesta) |
 | 5. Auditor de IA | Promptfoo + Langfuse | `apps/simap-ai-audit` (propuesta) |
-| 6. Auditor de señales MQTT | Servicio dedicado sobre broker MQTT | `apps/simap-mqtt-audit` (propuesta) |
+| 6. Auditor de señales MQTT **(pospuesto)** | Servicio dedicado sobre broker MQTT (fuera de scope) | `apps/simap-mqtt-audit` (pospuesto) |
 | Frontend | Angular, TypeScript y Tailwind CSS | `apps/web` |
 | Mensajería | RabbitMQ (eventos de estado), MQTT (lecturas de sensores) | `infra` |
 | Base de datos | PostgreSQL (JSONB para lecturas y auditoría) | `infra` |

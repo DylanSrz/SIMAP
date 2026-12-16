@@ -1,6 +1,6 @@
 # Contrato de eventos (borrador)
 
-Los microservicios de SIMAP se comunican de forma asíncrona a través de RabbitMQ (ver [ADR 0003](adr/0003-arquitectura-microservicios.md) y [ADR 0005](adr/0005-eventos-rabbitmq-y-auditoria-mqtt.md)). El **receptor de eventos** valida, enruta y gestiona la entrega hacia consumidores como `simap-notifications` y los servicios de auditoría. Cualquier cambio a este contrato entra por Pull Request.
+Los microservicios de SIMAP se comunican de forma asíncrona a través de RabbitMQ (ver [ADR 0003](adr/0003-arquitectura-microservicios.md) y [ADR 0005](adr/0005-eventos-rabbitmq-y-auditoria-mqtt.md)). El **receptor de eventos** valida, enruta y gestiona la entrega hacia consumidores como `simap-notifications` y la auditoría de IA (la auditoría de señales MQTT queda **pospuesta**). Cualquier cambio a este contrato entra por Pull Request.
 
 - Exchange: `simap.events` (tipo `topic`)
 - Cola de notificaciones: `simap.notifications`, con cola de mensajes fallidos `simap.notifications.dlq`
