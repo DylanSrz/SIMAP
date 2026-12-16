@@ -24,7 +24,7 @@ fix(notif): reintenta envío de correo fallido #30
 docs(readme): agrega pasos de instalación #5
 ```
 
-Tipos: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`. Ámbitos: `core`, `notif`, `web`, `hw`, `infra`, `docs`.
+Tipos: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`. Ámbitos: `core`, `notif`, `eventos`, `ia`, `mqtt`, `web`, `hw`, `infra`, `docs`.
 
 Cada integrante hace sus propios commits: la evaluación de Riwi revisa la contribución individual en Git.
 
@@ -33,7 +33,7 @@ Cada integrante hace sus propios commits: la evaluación de Riwi revisa la contr
 1. Un PR por historia o tarea, enlazado con `Closes #<issue>`.
 2. Completa la plantilla, incluida la sección de uso de IA.
 3. Pide revisión (CODEOWNERS asigna revisores según la carpeta).
-4. El autor fusiona cuando hay aprobación y CI en verde; luego borra la rama.
+4. El autor fusiona cuando otra persona aprobó y el CI está en verde; luego borra la rama. Nadie aprueba su propio PR.
 
 ## Definición de hecho
 
@@ -49,4 +49,4 @@ Ningún secreto en el repositorio (`.env`, llaves, tokens). Van en GitHub Secret
 
 ## Ceremonias
 
-Planning al inicio de cada semana, daily de 15 minutos, review y retro al cierre. Cada una deja un acta en Notion.
+Sprints de una semana, de lunes a domingo, hasta la entrega del 10 de enero. Planning al inicio de cada semana, daily de 15 minutos, review y retro al cierre. Cada una deja un acta en Notion.

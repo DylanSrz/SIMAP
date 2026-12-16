@@ -31,3 +31,9 @@ Ejemplo:
   }
 }
 ```
+
+## Pendiente de definir
+
+- Formato del mensaje MQTT que publican el ESP32 y el simulador en `simap/maquinas/<codigo>/lecturas` (variables de la primera fase: temperatura y humedad).
+- Eventos que publica el auditor de señales MQTT hacia RabbitMQ (por ejemplo, lectura validada, lectura anómala o sensor desconectado) y quién los consume.
+- Contratos entre `simap-core` y el servicio de IA (petición y respuesta de la estructuración de voz y del asistente).
