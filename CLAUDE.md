@@ -4,7 +4,7 @@ Este archivo es la fuente de contexto para cualquier asistente de IA que trabaje
 
 ## Qué es SIMAP
 
-Sistema Inteligente de Mantenimiento y Análisis Predictivo. Aplicación web responsive para que plantas industriales pequeñas y medianas planifiquen, reporten y ejecuten el mantenimiento preventivo, correctivo y predictivo de su maquinaria. Es el proyecto integrador de la Ruta Avanzada de Riwi (Barranquilla), hecho por 5 personas en 3 sprints de una semana.
+Sistema Inteligente de Mantenimiento y Análisis Predictivo. Aplicación web responsive para que plantas industriales pequeñas y medianas planifiquen, reporten y ejecuten el mantenimiento preventivo, correctivo y predictivo de su maquinaria eléctrica. En la primera fase el alcance son los **motores eléctricos**: inventario a partir de los datos de su placa, clasificación por área de la planta, historial de fallas e intervenciones y monitoreo de temperatura y humedad con ESP32 (ver la página "Definición inicial del proyecto" en Notion). Es el proyecto integrador de la Ruta Avanzada de Riwi (Barranquilla), hecho por 5 personas en 4 sprints de una semana.
 
 Flujo que debe funcionar de punta a punta en la demo:
 
@@ -17,18 +17,21 @@ Flujo que debe funcionar de punta a punta en la demo:
 
 ## Estado actual
 
-- Repositorio con estructura, documentación y plantillas. Todavía no hay código de aplicación.
-- Sprint 1 empieza el 14 de diciembre de 2026 (fechas por confirmar con Riwi).
+- Repositorio con estructura, documentación, plantillas y ADRs 0001 a 0006. Todavía no hay código de aplicación.
+- Sprint 1 empezó el 14 de diciembre de 2026. Las épicas, historias e issues se cargan en el tablero el 16 de diciembre.
+- Identidad visual lista (Figma, sección "Identidad visual y diseño de interfaz (UI)").
 
 ## Equipo
 
 | Persona | GitHub | Rol | Responsabilidad |
 | --- | --- | --- | --- |
-| Dylan | @DylanSrz | Scrum Master y developer | AWS, CI/CD, `simap-notifications`, automatizaciones |
-| Mateo | @tsuhikuriislife-lab | Product Owner y developer | Mantenimientos e informe de cierre |
-| Valentina | @Va-cod | Developer | Sensores, semáforo, alertas predictivas, asistente IA |
-| Juan | @JPCanas-dev | Developer | Diseño, frontend, reporte con QR y voz |
-| Jesús Lucena | @JesusLucena-png | Developer | Modelo de datos, usuarios, roles y permisos, documentos |
+| Dylan Suárez | @DylanSrz | Scrum Master y developer | Infraestructura en AWS, CI/CD, `simap-notifications`, automatizaciones y documentación |
+| Mateo | @tsuhikuriislife-lab | Product Owner y developer | Mantenimientos, informe de cierre del técnico e implementación de IA |
+| Valentina | @Va-cod | Developer | Modelo de datos, sensores con MQTT, semáforo de salud |
+| Jesús Lucena | @JesusLucena-png | Developer | Diseño, frontend, reporte rápido con QR y voz |
+| Juan Cañas | @JPCanas-dev | Developer | Usuarios, roles y permisos, banco de documentos |
+
+Responsabilidades acordadas el 15 de diciembre (tabla de Notion). Los dueños de los microservicios nuevos están en la tabla de arquitectura como propuesta hasta que el equipo los confirme.
 
 ## Arquitectura
 
@@ -36,26 +39,26 @@ Arquitectura de **microservicios desacoplados** (6 microservicios) manteniendo a
 
 ### Microservicios
 
-| # | Microservicio | Tecnología | Responsabilidad | Carpeta |
-| --- | --- | --- | --- | --- |
-| 1 | Backend core | Spring Boot 3, Java 21 | Dominio principal de negocio (usuarios, máquinas, documentos, mantenimientos, reportes/QR, semáforo) | `apps/simap-core` |
-| 2 | Notificaciones | NestJS, TypeScript | Plantillas, envío de correos (Amazon SES) y reintentos | `apps/simap-notifications` |
-| 3 | Receptor de eventos | RabbitMQ (consumidor/despachador dedicado) | Recepción, validación, enrutamiento, idempotencia y manejo de DLQ sobre `simap.events` | `apps/` (por crear) |
-| 4 | Servicio de IA | QVAC | Transcripción/estructuración de voz y asistente técnico sobre índices de manuales | `apps/` (por crear) |
-| 5 | Auditor de IA | Promptfoo + Langfuse | Evaluación/pruebas de prompts y red teaming (Promptfoo); trazabilidad, tokens, latencia y auditoría en ejecución (Langfuse) | `apps/` (por crear) |
-| 6 | Auditor de señales MQTT | Servicio dedicado sobre broker MQTT | Suscripción, validación, detección de anomalías y auditoría de señales IoT (ESP32 y simulador) | `apps/` (por crear) |
+| # | Microservicio | Tecnología | Responsabilidad | Carpeta | Dueño |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Backend core | Spring Boot 3, Java 21 | Dominio principal de negocio (usuarios, áreas, máquinas, documentos, mantenimientos, reportes/QR, semáforo) | `apps/simap-core` | Mateo, Valentina, Juan |
+| 2 | Notificaciones | NestJS, TypeScript | Plantillas, envío de correos (Amazon SES) y reintentos | `apps/simap-notifications` | Dylan |
+| 3 | Receptor de eventos | RabbitMQ (lenguaje por definir) | Recepción, validación, enrutamiento, idempotencia y manejo de DLQ sobre `simap.events` | `apps/simap-events` (propuesta) | Dylan (propuesto) |
+| 4 | Servicio de IA | QVAC (SDK en TypeScript o Python, API compatible con OpenAI) | Transcripción/estructuración de voz y asistente técnico sobre índices de manuales | `apps/simap-ai` (propuesta) | Mateo |
+| 5 | Auditor de IA | Promptfoo + Langfuse | Evaluación/pruebas de prompts y red teaming (Promptfoo); trazabilidad, tokens, latencia y auditoría en ejecución (Langfuse) | `apps/simap-ai-audit` (propuesta) | Mateo (propuesto) |
+| 6 | Auditor de señales MQTT | Servicio dedicado sobre broker MQTT (lenguaje por definir) | Suscripción, validación, detección de anomalías y auditoría de señales IoT (ESP32 y simulador) | `apps/simap-mqtt-audit` (propuesta) | Valentina (propuesto) |
 
 ### Componentes de soporte e infraestructura
 
 | Componente | Tecnología | Carpeta |
 | --- | --- | --- |
-| Frontend | SPA responsive (framework por decidir) | `apps/web` |
+| Frontend | Angular + TypeScript + Tailwind CSS, desplegado en AWS Amplify Hosting (ADR 0006) | `apps/web` |
 | Bus de eventos | RabbitMQ, exchange `simap.events` (topic) | ver `docs/eventos.md` |
-| Telemetría de sensores | MQTT, tópico `simap/maquinas/<codigo>/lecturas` | `hardware` |
+| Telemetría de sensores | ESP32 con sensores de temperatura y humedad; broker Mosquitto; tópico `simap/maquinas/<codigo>/lecturas` | `hardware` |
 | Base de datos | PostgreSQL (JSONB para campos variables y auditoría) | `infra` |
 | Archivos | S3 (PDF, facturas, notas de voz) | — |
 | Correo | Amazon SES | — |
-| Nube | AWS: EC2 con Docker Compose, RDS, S3, SES | `infra` |
+| Nube | AWS: Amplify Hosting (frontend), EC2 con Docker Compose (microservicios, RabbitMQ, Mosquitto), RDS, S3, SES | `infra` |
 
 Decisiones registradas en `docs/adr/`:
 - `0001`: hexagonal con dos servicios (reemplazada por `0003` en topología; se conserva hexagonal por servicio).
@@ -63,6 +66,7 @@ Decisiones registradas en `docs/adr/`:
 - `0003`: arquitectura de microservicios desacoplados (6 servicios).
 - `0004`: servicio de IA con QVAC y servicio auditor de IA con Promptfoo y Langfuse.
 - `0005`: receptor de eventos con RabbitMQ y servicio auditor de señales MQTT.
+- `0006`: frontend en Angular y despliegue en AWS (Amplify Hosting para el frontend, EC2 para los servicios).
 
 ### Reglas de arquitectura hexagonal (obligatorias)
 
@@ -87,6 +91,7 @@ Cada módulo de `simap-core` y los demás microservicios con lógica de dominio 
 | --- | --- |
 | Must | Gestión de mantenimientos (preventivo, correctivo, predictivo; aprobación; historial) |
 | Must | Usuarios, roles configurables (catálogo fijo de permisos) y permisos |
+| Must | Inventario de motores: áreas de la planta definidas por el administrador (plantas, bodegas, salones; sin mapa visual), motores con datos de placa y componentes |
 | Must | Banco de documentos técnicos con índice (tema → página) |
 | Must | Reporte de anomalías |
 | Must | Notificaciones por correo |
@@ -94,7 +99,7 @@ Cada módulo de `simap-core` y los demás microservicios con lógica de dominio 
 | Should | Informe de cierre del técnico (repuestos, servicios externos, adjuntos; dictable) |
 | Should | Asistente IA del técnico basado en el índice de los manuales |
 | Should | Semáforo de salud y alertas predictivas |
-| Should | Lecturas por MQTT con simulador |
+| Should | Lecturas de temperatura y humedad por MQTT (ESP32 y simulador), con visualización en tiempo real |
 | Could | Memoria de la planta, ESP32 en vivo, plan preventivo desde el manual, costo estimado de parada |
 | Won't | App nativa, WhatsApp, modo sin conexión, Redis, Grafana, MongoDB, multiempresa, costos y presupuestos |
 
@@ -103,7 +108,7 @@ No agregues tecnologías de la lista Won't ni dependencias nuevas sin que el equ
 ## Reglas de negocio
 
 1. No hay registro público: el administrador se crea con datos semilla; él crea los usuarios, que activan su cuenta con un enlace de un solo uso enviado por correo. Nunca se envía la contraseña en texto plano.
-2. Los permisos son un catálogo fijo; los roles los crea el administrador. Vienen 4 por defecto: administrador, supervisor de mantenimiento, técnico de mantenimiento, operador. Siempre debe quedar al menos un usuario activo con permiso para administrar roles.
+2. Los permisos son un catálogo fijo; los roles los crea el administrador (modelo tipo IAM de AWS). El rol Administrador es fijo: no se edita ni se borra. Supervisor de mantenimiento, técnico de mantenimiento y operador vienen como plantillas editables. Siempre debe quedar al menos un usuario activo con permiso para administrar roles.
 3. Una máquina no queda activa sin al menos un manual técnico.
 4. Una máquina tiene componentes; cada componente tiene su intervalo preventivo en días o en horas de uso.
 5. Al cumplirse el intervalo se genera la orden preventiva. Programar y asignar es del supervisor: la IA nunca programa mantenimientos.
@@ -119,7 +124,9 @@ Cada regla debe tener pruebas unitarias del dominio (JUnit 5 + Mockito en Java, 
 
 ## Modelo de datos (resumen)
 
-Tablas del core: `usuario`, `rol`, `permiso`, `rol_permiso`, `area`, `maquina` (incluye `token_qr`), `componente`, `documento_tecnico`, `documento_indice`, `orden_mantenimiento`, `orden_actividad`, `orden_repuesto`, `orden_servicio_externo`, `adjunto`, `orden_historial`, `reporte_anomalia`, `lectura_sensor` (JSONB `extra`), `alerta_predictiva`, `puntaje_salud`, `leccion_aprendida`, `ai_usage`, `auditoria` (esquema propio, solo inserciones). En `simap-notifications`: `notificacion`. Modelo en 3FN.
+Tablas del core: `usuario`, `rol`, `permiso`, `rol_permiso`, `area`, `maquina` (incluye `token_qr` y los datos de placa del motor), `componente`, `documento_tecnico`, `documento_indice`, `orden_mantenimiento`, `orden_actividad`, `orden_repuesto`, `orden_servicio_externo`, `adjunto`, `orden_historial`, `reporte_anomalia`, `lectura_sensor` (JSONB `extra`), `alerta_predictiva`, `puntaje_salud`, `leccion_aprendida`, `ai_usage`, `auditoria` (esquema propio, solo inserciones). En `simap-notifications`: `notificacion`. Modelo en 3FN.
+
+Criterio para clasificaciones (propuesta de Jesús del 14 de diciembre, a decidir por Valentina en el modelo de datos): valores cortos y estables como enums en el código (estado, prioridad, severidad, estado de aprobación); clasificaciones que crecen o necesitan más datos como tablas de catálogo (tipos de motor, tipos de falla, causas, síntomas, actividades, repuestos). La página "Investigación: Tipos de motores eléctricos" de Notion propone los campos normalizados del motor (`tipo_alimentacion`, `fases`, `principio_funcionamiento`, `construccion_rotor`, `sistema_control`) y los datos de placa.
 
 ## IA en el producto
 
@@ -129,11 +136,13 @@ Tablas del core: `usuario`, `rol`, `permiso`, `rol_permiso`, `area`, `maquina` (
 - El asistente del técnico envía al modelo solo la pregunta, datos de la máquina y los índices de sus manuales; responde con documento y página. Nunca se envía un PDF completo.
 - El **servicio auditor de IA** valida calidad y regresiones con **Promptfoo** y registra trazas, tokens, modelo, latencia y usuario con **Langfuse** (complementando el registro de consumo en `ai_usage`). Timeout y respuesta de respaldo si la inferencia falla.
 - El semáforo no usa IA: es un cálculo determinista.
+- QVAC corre los modelos en la propia infraestructura y expone una API compatible con OpenAI; hay que dimensionar CPU y RAM del servidor según el modelo elegido (ver "Por decidir").
 
 ## Convenciones de trabajo
 
 - GitFlow: `main` (desplegado), `develop` (integración, rama por defecto), `feature/<issue>-<descripcion>`, `release/x.y`, `hotfix/...`. `main` y `develop` están protegidas.
-- Commits: Conventional Commits con ámbito y número de issue, en español. Ejemplo: `feat(core): genera orden preventiva al cumplir intervalo #12`. Ámbitos: `core`, `notif`, `web`, `hw`, `infra`, `docs`.
+- Commits: Conventional Commits con ámbito y número de issue, en español. Ejemplo: `feat(core): genera orden preventiva al cumplir intervalo #12`. Ámbitos: `core`, `notif`, `eventos`, `ia`, `mqtt`, `web`, `hw`, `infra`, `docs`.
+- Pull Requests: el autor pide revisión y fusiona cuando otra persona aprueba; nadie aprueba su propio PR.
 - Un PR por historia o tarea, con `Closes #<issue>` y la plantilla completa (incluida la sección de uso de IA).
 - Definición de hecho en `CONTRIBUTING.md`.
 - Cada integrante hace sus propios commits: la evaluación revisa la contribución individual.
@@ -153,14 +162,28 @@ Tablas del core: `usuario`, `rol`, `permiso`, `rol_permiso`, `area`, `maquina` (
 
 ## Fechas clave
 
-- 11 de diciembre de 2026: propuesta del producto.
-- Semana 1: planeación, mockups, esqueleto desplegado en AWS.
-- Semana 2: MVP de punta a punta desplegado.
-- Semana 3: documento técnico (español e inglés), pitch comercial (inglés, 10 min) y técnico (español, 20 min). Último commit al menos 2 horas antes de las sustentaciones.
+- 11 de diciembre de 2026: propuesta del producto (enviada).
+- Sprints semanales continuos, también en el receso: Sprint 1 del 14 al 20 de diciembre, Sprint 2 del 21 al 27, Sprint 3 del 28 de diciembre al 3 de enero y Sprint 4 del 4 al 10 de enero.
+- Domingo 10 de enero de 2027: entrega del proyecto.
+- 11 al 15 de enero de 2027: sustentaciones. Último commit al menos 2 horas antes del inicio.
+- Entregables: documento técnico (español e inglés), mockups, pitch comercial (inglés, 10 min) y técnico (español, 20 min).
 
 ## Por decidir
 
-- Framework del frontend.
+- Dueños definitivos del receptor de eventos, del auditor de IA y del auditor de señales MQTT.
+- Lenguaje de cada microservicio nuevo y su carpeta en `apps/`.
+- Qué hace exactamente el auditor de señales MQTT frente a `simap-core`: quién guarda las lecturas, qué eventos publica y con qué formato (en `docs/eventos.md`).
+- Dónde corre QVAC: qué modelo, cuánta RAM necesita y si cabe en la instancia de AWS; si no, cómo se ejecuta en la demo.
+- Si el mantenimiento predictivo genera órdenes en el MVP o solo alertas (la definición inicial habla de preventivo y correctivo).
 - Idioma de los identificadores del código (el modelo de datos está en español).
-- Fechas exactas de los sprints.
-- Cuenta de AWS del equipo.
+
+## Registro de decisiones del equipo
+
+| Fecha | Decisión | Dónde |
+| --- | --- | --- |
+| 9 dic | Nombre SIMAP, web responsive, NestJS para notificaciones con RabbitMQ | Acta en Notion |
+| 10 dic | QR y voz como uso principal de la IA; roles configurables; costos fuera del sistema; solo PostgreSQL | Acta en Notion, ADR 0002 |
+| 11 dic | Solo el rol Administrador es fijo; los demás los define el administrador (tipo IAM) | Hilo de Slack #todo-simap |
+| 12 dic | Angular con TypeScript; AWS Amplify; sprints semanales hasta el 10 de enero; correo del proyecto para AWS; áreas como CRUD sin mapa; PR lo fusiona su autor tras la aprobación | Notas de IA de la reunión, ADR 0006 |
+| 14 dic | Propuesta de enums frente a catálogos para el modelo de datos | Slack #todo-simap |
+| 15 dic | Arquitectura de 6 microservicios; IA con QVAC; auditoría de IA con Promptfoo y Langfuse; receptor de eventos y auditor MQTT; nueva tabla de responsabilidades; identidad visual en Figma | ADRs 0003 a 0005, Notion, Slack |
