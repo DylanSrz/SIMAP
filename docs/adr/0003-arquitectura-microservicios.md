@@ -1,6 +1,6 @@
 # ADR 0003: Arquitectura de microservicios desacoplados
 
-- Estado: aceptada
+- Estado: aceptada, modificada por [ADR 0007](0007-descarta-auditor-mqtt-y-ordenes-predictivas.md) (se descarta el servicio 6; quedan 5 microservicios)
 - Fecha: 2026-12-15
 - Reemplaza: [ADR 0001](0001-arquitectura-hexagonal.md) (en la topología de dos servicios; se mantiene la arquitectura hexagonal en cada microservicio)
 
