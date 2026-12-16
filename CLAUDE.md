@@ -4,7 +4,7 @@ Este archivo es la fuente de contexto para cualquier asistente de IA que trabaje
 
 ## Qué es SIMAP
 
-Sistema Inteligente de Mantenimiento y Análisis Predictivo. Aplicación web responsive para que plantas industriales pequeñas y medianas planifiquen, reporten y ejecuten el mantenimiento preventivo, correctivo y predictivo de su maquinaria eléctrica. En la primera fase el alcance son los **motores eléctricos**: inventario a partir de los datos de su placa, clasificación por área de la planta, historial de fallas e intervenciones y monitoreo de temperatura y humedad con ESP32 (ver la página "Definición inicial del proyecto" en Notion). Es el proyecto integrador de la Ruta Avanzada de Riwi (Barranquilla), hecho por 5 personas en 4 sprints de una semana.
+Sistema Inteligente de Mantenimiento y Análisis Predictivo. Aplicación web responsive para que plantas industriales pequeñas y medianas planifiquen, reporten y ejecuten el mantenimiento preventivo y correctivo de su maquinaria eléctrica, apoyado en el monitoreo de su condición (análisis predictivo: semáforo de salud y alertas). En la primera fase el alcance son los **motores eléctricos**: inventario a partir de los datos de su placa, clasificación por área de la planta, historial de fallas e intervenciones y monitoreo de temperatura y humedad con ESP32 (ver la página "Definición inicial del proyecto" en Notion). Es el proyecto integrador de la Ruta Avanzada de Riwi (Barranquilla), hecho por 5 personas en 4 sprints de una semana.
 
 Flujo que debe funcionar de punta a punta en la demo:
 
@@ -35,7 +35,7 @@ Responsabilidades acordadas el 15 de diciembre (tabla de Notion). Los dueños de
 
 ## Arquitectura
 
-Arquitectura de **microservicios desacoplados** (6 microservicios) manteniendo arquitectura hexagonal dentro de cada servicio (ver ADRs 0003, 0004 y 0005).
+Arquitectura de **microservicios desacoplados** (5 microservicios) manteniendo arquitectura hexagonal dentro de cada servicio (ver ADRs 0003, 0004 y 0005).
 
 ### Microservicios
 
@@ -46,7 +46,8 @@ Arquitectura de **microservicios desacoplados** (6 microservicios) manteniendo a
 | 3 | Receptor de eventos | RabbitMQ (lenguaje por definir) | Recepción, validación, enrutamiento, idempotencia y manejo de DLQ sobre `simap.events` | `apps/simap-events` (propuesta) | Dylan (propuesto) |
 | 4 | Servicio de IA | QVAC (SDK en TypeScript o Python, API compatible con OpenAI) | Transcripción/estructuración de voz y asistente técnico sobre índices de manuales | `apps/simap-ai` (propuesta) | Mateo |
 | 5 | Auditor de IA | Promptfoo + Langfuse | Evaluación/pruebas de prompts y red teaming (Promptfoo); trazabilidad, tokens, latencia y auditoría en ejecución (Langfuse) | `apps/simap-ai-audit` (propuesta) | Mateo (propuesto) |
-| 6 | Auditor de señales MQTT | Servicio dedicado sobre broker MQTT (lenguaje por definir) | Suscripción, validación, detección de anomalías y auditoría de señales IoT (ESP32 y simulador) | `apps/simap-mqtt-audit` (propuesta) | Valentina (propuesto) |
+
+El auditor de señales MQTT propuesto en el ADR 0005 se descartó el 16 de diciembre (ADR 0007): `simap-core` se suscribe a Mosquitto con Spring Integration MQTT y guarda las lecturas; las lecturas no pasan por RabbitMQ.
 
 ### Componentes de soporte e infraestructura
 
@@ -65,8 +66,9 @@ Decisiones registradas en `docs/adr/`:
 - `0002`: solo PostgreSQL.
 - `0003`: arquitectura de microservicios desacoplados (6 servicios).
 - `0004`: servicio de IA con QVAC y servicio auditor de IA con Promptfoo y Langfuse.
-- `0005`: receptor de eventos con RabbitMQ y servicio auditor de señales MQTT.
+- `0005`: receptor de eventos con RabbitMQ y servicio auditor de señales MQTT (el auditor se descartó en la `0007`).
 - `0006`: frontend en Angular y despliegue en AWS (Amplify Hosting para el frontend, EC2 para los servicios).
+- `0007`: se descartan el auditor de señales MQTT y las órdenes predictivas.
 
 ### Reglas de arquitectura hexagonal (obligatorias)
 
@@ -83,13 +85,13 @@ Cada módulo de `simap-core` y los demás microservicios con lógica de dominio 
 - Las entidades JPA viven en `infrastructure` y se mapean a entidades de dominio.
 - Todo servicio externo (QVAC, correo, S3, MQTT, RabbitMQ, Langfuse) se usa a través de un puerto.
 - `simap-core` no llama a `simap-notifications` por HTTP: los eventos pasan por RabbitMQ y el receptor de eventos.
-- Módulos de `simap-core`: usuarios y roles, máquinas y componentes, documentos técnicos, mantenimientos, reportes y QR, lecturas y semáforo. Las capacidades de IA, auditoría de IA, recepción de eventos RabbitMQ y auditoría de señales MQTT viven en sus propios microservicios.
+- Módulos de `simap-core`: usuarios y roles, máquinas y componentes, documentos técnicos, mantenimientos, reportes y QR, lecturas y semáforo. Las capacidades de IA, auditoría de IA y recepción de eventos RabbitMQ viven en sus propios microservicios.
 
 ## Alcance del MVP
 
 | Prioridad | Funcionalidad |
 | --- | --- |
-| Must | Gestión de mantenimientos (preventivo, correctivo, predictivo; aprobación; historial) |
+| Must | Gestión de mantenimientos preventivos y correctivos (aprobación e historial). No hay órdenes predictivas: el monitoreo y el semáforo alertan y el supervisor decide |
 | Must | Usuarios, roles configurables (catálogo fijo de permisos) y permisos |
 | Must | Inventario de motores: áreas de la planta definidas por el administrador (plantas, bodegas, salones; sin mapa visual), motores con datos de placa y componentes |
 | Must | Banco de documentos técnicos con índice (tema → página) |
@@ -141,7 +143,7 @@ Criterio para clasificaciones (propuesta de Jesús del 14 de diciembre, a decidi
 ## Convenciones de trabajo
 
 - GitFlow: `main` (desplegado), `develop` (integración, rama por defecto), `feature/<issue>-<descripcion>`, `release/x.y`, `hotfix/...`. `main` y `develop` están protegidas.
-- Commits: Conventional Commits con ámbito y número de issue, en español. Ejemplo: `feat(core): genera orden preventiva al cumplir intervalo #12`. Ámbitos: `core`, `notif`, `eventos`, `ia`, `mqtt`, `web`, `hw`, `infra`, `docs`.
+- Commits: Conventional Commits con ámbito y número de issue, en español. Ejemplo: `feat(core): genera orden preventiva al cumplir intervalo #12`. Ámbitos: `core`, `notif`, `eventos`, `ia`, `web`, `hw`, `infra`, `docs`.
 - Pull Requests: el autor pide revisión y fusiona cuando otra persona aprueba; nadie aprueba su propio PR.
 - Un PR por historia o tarea, con `Closes #<issue>` y la plantilla completa (incluida la sección de uso de IA).
 - Definición de hecho en `CONTRIBUTING.md`.
@@ -170,11 +172,10 @@ Criterio para clasificaciones (propuesta de Jesús del 14 de diciembre, a decidi
 
 ## Por decidir
 
-- Dueños definitivos del receptor de eventos, del auditor de IA y del auditor de señales MQTT.
+- Alcance de equipos (en discusión en Slack): la propuesta es que el MVP cubra solo motores eléctricos, con un modelo de datos genérico (máquina + tipo de máquina) para sumar generadores y transformadores después sin rehacer nada. Lo confirma el PO.
+- Dueños definitivos del receptor de eventos y del auditor de IA.
 - Lenguaje de cada microservicio nuevo y su carpeta en `apps/`.
-- Qué hace exactamente el auditor de señales MQTT frente a `simap-core`: quién guarda las lecturas, qué eventos publica y con qué formato (en `docs/eventos.md`).
 - Dónde corre QVAC: qué modelo, cuánta RAM necesita y si cabe en la instancia de AWS; si no, cómo se ejecuta en la demo.
-- Si el mantenimiento predictivo genera órdenes en el MVP o solo alertas (la definición inicial habla de preventivo y correctivo).
 - Idioma de los identificadores del código (el modelo de datos está en español).
 
 ## Registro de decisiones del equipo
@@ -187,3 +188,4 @@ Criterio para clasificaciones (propuesta de Jesús del 14 de diciembre, a decidi
 | 12 dic | Angular con TypeScript; AWS Amplify; sprints semanales hasta el 10 de enero; correo del proyecto para AWS; áreas como CRUD sin mapa; PR lo fusiona su autor tras la aprobación | Notas de IA de la reunión, ADR 0006 |
 | 14 dic | Propuesta de enums frente a catálogos para el modelo de datos | Slack #todo-simap |
 | 15 dic | Arquitectura de 6 microservicios; IA con QVAC; auditoría de IA con Promptfoo y Langfuse; receptor de eventos y auditor MQTT; nueva tabla de responsabilidades; identidad visual en Figma | ADRs 0003 a 0005, Notion, Slack |
+| 16 dic | Se descarta el auditor de señales MQTT (quedan 5 microservicios); MQTT no publica eventos en RabbitMQ; solo órdenes preventivas y correctivas | Hilo de Slack #todo-simap, ADR 0007 |

@@ -7,7 +7,7 @@ Proyecto integrador de la Ruta Avanzada de [Riwi](https://riwi.io), Barranquilla
 ## Qué hace
 
 - Inventario de motores eléctricos con los datos de su placa, clasificados por áreas de la planta que define cada empresa.
-- Mantenimientos preventivos, correctivos y predictivos, con aprobación e historial por máquina.
+- Mantenimientos preventivos y correctivos, con aprobación e historial por máquina.
 - Reporte rápido de fallas: QR en cada máquina + nota de voz que la IA convierte en un reporte estructurado.
 - Informe de cierre del técnico con repuestos, servicios externos y adjuntos.
 - Asistente de IA que indica la página del manual donde puede estar la solución.
@@ -16,7 +16,7 @@ Proyecto integrador de la Ruta Avanzada de [Riwi](https://riwi.io), Barranquilla
 
 ## Arquitectura
 
-SIMAP usa una **arquitectura de microservicios desacoplados** (6 microservicios), aplicando arquitectura hexagonal en los servicios de negocio:
+SIMAP usa una **arquitectura de microservicios desacoplados** (5 microservicios), aplicando arquitectura hexagonal en los servicios de negocio:
 
 | Componente / Microservicio | Tecnología | Carpeta |
 | --- | --- | --- |
@@ -25,7 +25,6 @@ SIMAP usa una **arquitectura de microservicios desacoplados** (6 microservicios)
 | 3. Receptor de eventos | RabbitMQ (servicio dedicado de recepción y enrutamiento) | `apps/simap-events` (propuesta) |
 | 4. Servicio de IA | QVAC, API compatible con OpenAI | `apps/simap-ai` (propuesta) |
 | 5. Auditor de IA | Promptfoo + Langfuse | `apps/simap-ai-audit` (propuesta) |
-| 6. Auditor de señales MQTT | Servicio dedicado sobre broker MQTT | `apps/simap-mqtt-audit` (propuesta) |
 | Frontend | Angular, TypeScript y Tailwind CSS | `apps/web` |
 | Mensajería | RabbitMQ (eventos de estado), MQTT (lecturas de sensores) | `infra` |
 | Base de datos | PostgreSQL (JSONB para lecturas y auditoría) | `infra` |

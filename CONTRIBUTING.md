@@ -24,7 +24,7 @@ fix(notif): reintenta envío de correo fallido #30
 docs(readme): agrega pasos de instalación #5
 ```
 
-Tipos: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`. Ámbitos: `core`, `notif`, `eventos`, `ia`, `mqtt`, `web`, `hw`, `infra`, `docs`.
+Tipos: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`. Ámbitos: `core`, `notif`, `eventos`, `ia`, `web`, `hw`, `infra`, `docs`.
 
 Cada integrante hace sus propios commits: la evaluación de Riwi revisa la contribución individual en Git.
 

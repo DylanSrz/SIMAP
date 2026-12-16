@@ -1,6 +1,6 @@
 # ADR 0005: Receptor de eventos con RabbitMQ y servicio auditor de señales MQTT
 
-- Estado: aceptada
+- Estado: aceptada en parte. El receptor de eventos sigue vigente; el servicio auditor de señales MQTT se descartó en el [ADR 0007](0007-descarta-auditor-mqtt-y-ordenes-predictivas.md)
 - Fecha: 2026-12-15
 - Relacionada con: [ADR 0003](0003-arquitectura-microservicios.md), [ADR 0002](0002-solo-postgresql.md)
 
