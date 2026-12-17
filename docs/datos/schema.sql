@@ -1,5 +1,7 @@
 -- ============================================================================
--- SIMAP - Script DDL de Referencia (PostgreSQL 16+)
+-- SIMAP - Script DDL de Referencia para simap-core (PostgreSQL 16+)
+-- Esquemas propiedad exclusiva de apps/simap-core: public y auditoria.
+-- (El esquema independiente de simap-notifications vive en schema-notifications.sql)
 -- Modelo relacional en 3FN alineado con:
 --   - CLAUDE.md y ADRs 0001-0007
 --   - Notion: "Definición inicial del proyecto"
@@ -10,7 +12,6 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE SCHEMA IF NOT EXISTS auditoria;
-CREATE SCHEMA IF NOT EXISTS notificaciones;
 
 -- ============================================================================
 -- 1. SEGURIDAD, ROLES (IAM), USUARIOS Y CONFIGURACIÓN (simap-core)
@@ -199,6 +200,7 @@ CREATE TABLE maquina (
 
     creado_en                   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     actualizado_en              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (id, tipo_maquina_id),
     CHECK (
         umbral_temp_alerta_c IS NULL
         OR umbral_temp_critica_c IS NULL
@@ -222,7 +224,8 @@ CREATE TABLE componente (
     horas_ultimo_mantenimiento NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (horas_ultimo_mantenimiento >= 0),
     activo                     BOOLEAN NOT NULL DEFAULT TRUE,
     creado_en                  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    actualizado_en             TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    actualizado_en             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (id, maquina_id)
 );
 
 CREATE INDEX idx_componente_maquina ON componente(maquina_id);
@@ -349,7 +352,7 @@ CREATE INDEX idx_ai_usage_maquina ON ai_usage(maquina_id);
 CREATE TABLE orden_mantenimiento (
     id                       BIGSERIAL PRIMARY KEY,
     maquina_id               BIGINT NOT NULL REFERENCES maquina(id) ON DELETE RESTRICT,
-    componente_id            BIGINT NULL REFERENCES componente(id) ON DELETE SET NULL,
+    componente_id            BIGINT NULL,
     tipo                     VARCHAR(20) NOT NULL
                              CHECK (tipo IN ('PREVENTIVA', 'CORRECTIVA')),
     prioridad                VARCHAR(20) NOT NULL DEFAULT 'MEDIA'
@@ -379,8 +382,20 @@ CREATE TABLE orden_mantenimiento (
 
     creado_en                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     actualizado_en           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (id, maquina_id),
+    -- Garantiza que si se indica componente_id, pertenezca a la misma maquina_id (MATCH SIMPLE permite NULL)
+    FOREIGN KEY (componente_id, maquina_id) REFERENCES componente(id, maquina_id) ON DELETE RESTRICT,
     CHECK (fecha_fin_real IS NULL OR fecha_inicio_real IS NULL OR fecha_fin_real >= fecha_inicio_real),
-    CHECK (estado <> 'RECHAZADA' OR (motivo_rechazo IS NOT NULL AND length(trim(motivo_rechazo)) > 0))
+    -- Regla 6: rechazo exige motivo obligatorio
+    CHECK (estado <> 'RECHAZADA' OR (motivo_rechazo IS NOT NULL AND length(trim(motivo_rechazo)) > 0)),
+    -- Regla 7 (red de seguridad en BD): cierre exige tiempo real y causa de falla en correctivas
+    CHECK (estado NOT IN ('FINALIZADA', 'APROBADA') OR tiempo_real_minutos IS NOT NULL),
+    CHECK (
+        tipo <> 'CORRECTIVA'
+        OR estado NOT IN ('FINALIZADA', 'APROBADA')
+        OR causa_falla_id IS NOT NULL
+        OR (causa_falla_detalle IS NOT NULL AND length(trim(causa_falla_detalle)) > 0)
+    )
 );
 
 CREATE INDEX idx_orden_maquina_estado ON orden_mantenimiento(maquina_id, estado);
@@ -442,7 +457,7 @@ CREATE TABLE reporte_anomalia (
     maquina_id             BIGINT NOT NULL REFERENCES maquina(id) ON DELETE RESTRICT,
     reportado_por          BIGINT NOT NULL REFERENCES usuario(id) ON DELETE RESTRICT,
     tipo_falla_id          BIGINT NULL REFERENCES tipo_falla(id) ON DELETE SET NULL,
-    orden_mantenimiento_id BIGINT NULL REFERENCES orden_mantenimiento(id) ON DELETE SET NULL,
+    orden_mantenimiento_id BIGINT NULL,
     ai_usage_id            BIGINT NULL UNIQUE REFERENCES ai_usage(id) ON DELETE SET NULL,
     origen                 VARCHAR(15) NOT NULL DEFAULT 'FORMULARIO'
                            CHECK (origen IN ('FORMULARIO', 'VOZ_IA')),
@@ -461,6 +476,8 @@ CREATE TABLE reporte_anomalia (
     fecha_ocurrencia       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     creado_en              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     actualizado_en         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- Garantiza que la orden asociada pertenezca a la misma maquina_id del reporte
+    FOREIGN KEY (orden_mantenimiento_id, maquina_id) REFERENCES orden_mantenimiento(id, maquina_id) ON DELETE RESTRICT,
     -- Regla 12: un borrador IA no surte efecto ni se convierte en orden hasta confirmación humana
     CHECK (
         estado <> 'BORRADOR_IA'
@@ -503,7 +520,7 @@ CREATE INDEX idx_adjunto_reporte ON adjunto(reporte_anomalia_id) WHERE reporte_a
 
 CREATE TABLE leccion_aprendida (
     id                     BIGSERIAL PRIMARY KEY,
-    maquina_id             BIGINT NULL REFERENCES maquina(id) ON DELETE SET NULL,
+    maquina_id             BIGINT NULL,
     tipo_maquina_id        BIGINT NOT NULL REFERENCES tipo_maquina(id) ON DELETE RESTRICT,
     orden_mantenimiento_id BIGINT NULL UNIQUE REFERENCES orden_mantenimiento(id) ON DELETE SET NULL,
     tipo_falla_id          BIGINT NULL REFERENCES tipo_falla(id) ON DELETE SET NULL,
@@ -515,7 +532,9 @@ CREATE TABLE leccion_aprendida (
     palabras_clave         TEXT NULL,
     verificada             BOOLEAN NOT NULL DEFAULT FALSE,
     creado_en              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    actualizado_en         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    actualizado_en         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- Si se especifica maquina_id, garantiza coherencia con tipo_maquina_id
+    FOREIGN KEY (maquina_id, tipo_maquina_id) REFERENCES maquina(id, tipo_maquina_id) ON DELETE RESTRICT
 );
 
 CREATE INDEX idx_leccion_tipo_maquina ON leccion_aprendida(tipo_maquina_id, verificada);
@@ -524,12 +543,14 @@ CREATE INDEX idx_leccion_tipo_maquina ON leccion_aprendida(tipo_maquina_id, veri
 -- 7. TELEMETRÍA MQTT (ESP32), SEMÁFORO DE SALUD Y ALERTAS (simap-core)
 -- ============================================================================
 
+-- El tópico MQTT de lecturas (simap/maquinas/<codigo_interno>/lecturas) se deriva
+-- de maquina.codigo_interno (3FN) y el tópico LWT de identificador_dispositivo;
+-- simap-core identifica el ESP32 mediante deviceId en el payload JSON.
 CREATE TABLE dispositivo_iot (
     id                        BIGSERIAL PRIMARY KEY,
     maquina_id                BIGINT NOT NULL REFERENCES maquina(id) ON DELETE RESTRICT,
     identificador_dispositivo VARCHAR(100) NOT NULL UNIQUE,
     nombre                    VARCHAR(120) NOT NULL,
-    topico_mqtt               VARCHAR(200) NOT NULL UNIQUE,
     estado                    VARCHAR(20) NOT NULL DEFAULT 'ACTIVO'
                               CHECK (estado IN ('ACTIVO', 'INACTIVO', 'DESCONECTADO')),
     ultima_conexion_en        TIMESTAMPTZ NULL,
@@ -621,31 +642,9 @@ CREATE INDEX idx_auditoria_fecha
     ON auditoria.registro_auditoria(registrado_en DESC);
 
 -- ============================================================================
--- 9. MICROSERVICIO DE NOTIFICACIONES (simap-notifications - esquema desacoplado)
--- ============================================================================
-
-CREATE TABLE notificaciones.notificacion (
-    id                 BIGSERIAL PRIMARY KEY,
-    event_id           UUID NOT NULL UNIQUE,
-    routing_key        VARCHAR(80) NOT NULL,
-    destinatario_email VARCHAR(150) NOT NULL,
-    usuario_id_ref     BIGINT NULL,
-    asunto             VARCHAR(200) NOT NULL,
-    plantilla          VARCHAR(80) NOT NULL,
-    payload            JSONB NOT NULL,
-    estado             VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE'
-                       CHECK (estado IN ('PENDIENTE', 'ENVIADA', 'FALLIDA', 'DLQ')),
-    intentos           SMALLINT NOT NULL DEFAULT 0 CHECK (intentos >= 0),
-    ultimo_error       TEXT NULL,
-    message_id_ses     VARCHAR(120) NULL,
-    enviada_en         TIMESTAMPTZ NULL,
-    creado_en          TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX idx_notificacion_estado ON notificaciones.notificacion(estado, creado_en DESC);
-
--- ============================================================================
--- 10. DATOS SEMILLA INICIALES (MVP)
+-- 9. DATOS SEMILLA INICIALES (MVP - simap-core)
+-- Nota: El usuario inicial ADMINISTRADOR se crea al iniciar simap-core con
+-- credenciales desde variables de entorno (Regla 1 y 2), nunca en el DDL.
 -- ============================================================================
 
 -- Roles (Regla 2: Administrador fijo + 3 plantillas editables)
@@ -671,6 +670,30 @@ INSERT INTO permiso (codigo, modulo, descripcion) VALUES
     ('ASISTENTE_USAR', 'ia', 'Consultar al asistente de IA'),
     ('DASHBOARD_VER', 'monitoreo', 'Ver el dashboard e indicadores'),
     ('AUDITORIA_VER', 'auditoria', 'Consultar la auditoría de acciones');
+
+-- Matriz de permisos por defecto para el rol fijo y las 3 plantillas (Notion: Roles y permisos)
+INSERT INTO rol_permiso (rol_id, permiso_id)
+SELECT r.id, p.id
+FROM rol r
+JOIN permiso p ON (
+    (r.nombre = 'ADMINISTRADOR' AND p.codigo IN (
+        'USUARIO_GESTIONAR', 'ROL_GESTIONAR', 'AREA_GESTIONAR',
+        'MAQUINA_GESTIONAR', 'DOCUMENTO_GESTIONAR', 'ORDEN_CREAR',
+        'ANOMALIA_REPORTAR', 'ANOMALIA_REVISAR', 'MAQUINA_VER',
+        'DASHBOARD_VER', 'AUDITORIA_VER'
+    ))
+    OR (r.nombre = 'SUPERVISOR_MANTENIMIENTO' AND p.codigo IN (
+        'MAQUINA_GESTIONAR', 'DOCUMENTO_GESTIONAR', 'ORDEN_CREAR',
+        'ORDEN_APROBAR', 'ANOMALIA_REPORTAR', 'ANOMALIA_REVISAR',
+        'MAQUINA_VER', 'ASISTENTE_USAR', 'DASHBOARD_VER'
+    ))
+    OR (r.nombre = 'TECNICO_MANTENIMIENTO' AND p.codigo IN (
+        'ORDEN_EJECUTAR', 'ANOMALIA_REPORTAR', 'MAQUINA_VER', 'ASISTENTE_USAR'
+    ))
+    OR (r.nombre = 'OPERADOR' AND p.codigo IN (
+        'ANOMALIA_REPORTAR', 'MAQUINA_VER', 'ASISTENTE_USAR', 'DASHBOARD_VER'
+    ))
+);
 
 -- Tipo de máquina (MVP: solo motor eléctrico)
 INSERT INTO tipo_maquina (codigo, nombre, descripcion) VALUES

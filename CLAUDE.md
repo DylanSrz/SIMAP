@@ -126,7 +126,7 @@ Cada regla debe tener pruebas unitarias del dominio (JUnit 5 + Mockito en Java, 
 
 ## Modelo de datos (resumen)
 
-Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Documentación, diagramas ER, justificación de relaciones y DDL de referencia en `docs/datos/modelo-datos.md` y `docs/datos/schema.sql`.
+Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Documentación, diagramas ER, justificación de relaciones y DDL de referencia en `docs/datos/modelo-datos.md`, `docs/datos/schema.sql` (`simap-core`) y `docs/datos/schema-notifications.sql` (`simap-notifications`).
 
 - **Esquema `public` (`simap-core`, 37 tablas):**
   - *Seguridad y configuración:* `rol`, `permiso`, `rol_permiso`, `usuario`, `token_activacion`, `parametro_sistema`.
@@ -135,12 +135,12 @@ Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Doc
   - *Catálogos operativos:* `tipo_falla`, `causa_falla`, `sintoma`, `catalogo_actividad`, `catalogo_repuesto` (sin costos ni stock).
   - *Control de IA:* `ai_cuota_usuario`, `ai_usage`.
   - *Mantenimiento, anomalías y memoria de planta:* `orden_mantenimiento` (solo `PREVENTIVA` y `CORRECTIVA`), `orden_actividad`, `orden_repuesto`, `orden_servicio_externo`, `orden_historial`, `reporte_anomalia` (borrador IA aislado hasta confirmación humana), `reporte_anomalia_sintoma` (N:M), `adjunto` (audio máx. 60 s), `leccion_aprendida`.
-  - *Telemetría IoT, semáforo y alertas:* `dispositivo_iot`, `lectura_sensor` (JSONB `extra`, idempotencia por `dispositivo_iot_id` + `registrado_en`), `puntaje_salud`, `alerta_predictiva`.
+  - *Telemetría IoT, semáforo y alertas:* `dispositivo_iot` (identificado por `identificador_dispositivo` en payload MQTT; el tópico se deriva de `maquina.codigo_interno`), `lectura_sensor` (JSONB `extra`, idempotencia por `dispositivo_iot_id` + `registrado_en`), `puntaje_salud`, `alerta_predictiva`.
 - **Esquema `auditoria` (`simap-core`, solo inserciones):** `auditoria.registro_auditoria` (detalle en JSONB, índice por entidad y fecha; ADR 0002).
-- **Esquema `notificaciones` (`simap-notifications`, desacoplado vía RabbitMQ):** `notificaciones.notificacion` (idempotencia por `event_id`).
+- **Esquema `notificaciones` (`simap-notifications`, misma instancia PostgreSQL con esquema y migraciones propias):** `notificaciones.notificacion` (desacoplada vía RabbitMQ, idempotencia por `event_id` + `destinatario_email`).
 
-**Criterio aplicado de Enums frente a Catálogos (decisión consolidada):**
-- **Enums (25, `enum` en dominio + `VARCHAR` con `CHECK` en PostgreSQL):** valores cortos y cerrados que gobiernan máquinas de estados, reglas de negocio o estándares cerrados (`estado_maquina`, `tipo_alimentacion`, `fases_motor`, `unidad_potencia`, `tipo_conexion`, `regimen_servicio`, `clase_eficiencia`, `unidad_intervalo`, `tipo_documento`, `tipo_orden`, `estado_orden`, `prioridad`, `severidad`, `estado_reporte_anomalia`, `origen_reporte`, `tipo_adjunto`, `estado_dispositivo_iot`, `origen_lectura`, `color_semaforo`, `tipo_alerta`, `estado_alerta`, `tipo_operacion_ia`, `estado_operacion_ia`, `tipo_dato_parametro`, `estado_notificacion`).
+**Criterio aplicado de Enums frente a Catálogos (ver detalle completo en `docs/datos/modelo-datos.md` §3):**
+- **Enums (25, `enum` en dominio + `VARCHAR` con `CHECK` en PostgreSQL):** valores cortos y cerrados que gobiernan máquinas de estados, reglas de negocio o estándares cerrados (estados, prioridades, severidades, escalas IEC, colores del semáforo, tipos de orden).
 - **Tablas de catálogo (12):** clasificaciones extensibles, administrables o con metadatos técnicos propios (`permiso`, `area`, `tipo_maquina`, `clase_aislamiento`, `principio_funcionamiento`, `construccion_rotor`, `sistema_control`, `tipo_falla`, `causa_falla`, `sintoma`, `catalogo_actividad`, `catalogo_repuesto`).
 
 ## IA en el producto
@@ -202,3 +202,4 @@ Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Doc
 | 16 dic | Se descarta el auditor de señales MQTT (quedan 5 microservicios); MQTT no publica eventos en RabbitMQ; solo órdenes preventivas y correctivas | Hilo de Slack #todo-simap, ADR 0007 |
 | 16 dic | Alcance del MVP: solo motores eléctricos, con modelo de datos genérico (`maquina` + `tipo_maquina`) para sumar generadores y transformadores en el futuro. Confirmado por el PO | Hilo de Slack #todo-simap |
 | 16 dic | Dueños: receptor de eventos, Dylan; servicio de IA y auditor de IA, Mateo. Lenguajes: receptor de eventos en NestJS; servicio de IA y auditor de IA en Python | Hilo de Slack #todo-simap |
+| 17 dic | Modelo de datos relacional en 3FN (39 tablas en 3 esquemas: `public`, `auditoria` y `notificaciones`), criterio de 25 enums frente a 12 catálogos y DDL separado para `simap-core` y `simap-notifications` | `docs/datos/modelo-datos.md`, PR #91, Notion |

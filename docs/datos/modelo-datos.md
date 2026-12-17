@@ -15,7 +15,7 @@ El modelo se diseña estrictamente a partir de los requerimientos del sistema y 
   - Alcance del MVP: **solo motores eléctricos**, pero usando modelo genérico `tipo_maquina` + `maquina` para admitir generadores y transformadores en fases futuras.
   - Solo órdenes **preventivas y correctivas** (sin órdenes predictivas automáticas; el semáforo y las alertas informan al supervisor — ADR 0007).
   - Lecturas MQTT ingeridas directamente por `simap-core` desde Mosquitto (sin pasar por RabbitMQ — ADR 0007).
-  - Script DDL de referencia en [`schema.sql`](schema.sql).
+  - Scripts DDL de referencia separados por microservicio: [`schema.sql`](schema.sql) (`simap-core`: esquemas `public` y `auditoria`) y [`schema-notifications.sql`](schema-notifications.sql) (`simap-notifications`: esquema `notificaciones`).
 
 ### Exclusiones explícitas (fuera de alcance — lista *Won't*)
 
@@ -301,9 +301,9 @@ erDiagram
 
     NOTIFICACIONES_NOTIFICACION {
         bigint id PK
-        uuid event_id UK
+        uuid event_id "UK(event_id, destinatario_email)"
         varchar routing_key
-        varchar destinatario_email
+        varchar destinatario_email "UK(event_id, destinatario_email)"
         bigint usuario_id_ref
         varchar plantilla
         varchar estado
@@ -312,7 +312,7 @@ erDiagram
     }
 ```
 
-> **Nota sobre `notificaciones.notificacion`:** vive en el esquema/base propia del microservicio `simap-notifications` (ADR 0003). No tiene claves foráneas físicas contra `public.usuario` ni `public.orden_mantenimiento`; se desacopla vía eventos JSON en RabbitMQ (`simap.events`, ver [`docs/eventos.md`](../eventos.md)) e idempotencia por `event_id`.
+> **Nota sobre `notificaciones.notificacion`:** vive en la misma instancia PostgreSQL (ADR 0002), pero en su propio esquema `notificaciones` administrado exclusivamente por las migraciones de `simap-notifications` (ADR 0003; DDL independiente en [`schema-notifications.sql`](schema-notifications.sql)). No tiene claves foráneas físicas contra `public.usuario` ni `public.orden_mantenimiento`; se desacopla vía eventos JSON en RabbitMQ (`simap.events`, ver [`docs/eventos.md`](../eventos.md)) con idempotencia por par `(event_id, destinatario_email)`.
 
 ---
 
@@ -446,7 +446,7 @@ Cada relación del modelo incluye su cardinalidad exacta (`origen` → `destino`
 
 | # | Relación | Cardinalidad | Justificación |
 | :---: | :--- | :---: | :--- |
-| 50 | `maquina` → `dispositivo_iot` | `1 : 0..N` | Una máquina puede ser monitoreada por uno (o varios) dispositivos ESP32 asociados a su tópico MQTT. |
+| 50 | `maquina` → `dispositivo_iot` | `1 : 0..N` | Una máquina puede ser monitoreada por uno o varios dispositivos ESP32 identificados por `identificador_dispositivo` (`deviceId` en el payload MQTT); el tópico se deriva de `maquina.codigo_interno`. |
 | 51 | `dispositivo_iot` → `lectura_sensor` | `1 : 0..N` | Un ESP32 publica una serie temporal de lecturas; junto con `registrado_en` garantiza idempotencia ante reentregas QoS 1. |
 | 52 | `maquina` → `lectura_sensor` | `1 : 0..N` | Preserva el historial de mediciones vinculado directamente al motor aunque el ESP32 sea reubicado a otro equipo en el futuro. |
 | 53 | `maquina` → `puntaje_salud` | `1 : 0..N` | Almacena la evolución histórica del semáforo de salud (0–100) de cada motor y el desglose de factores aplicado (Regla 11). |
@@ -457,7 +457,7 @@ Cada relación del modelo incluye su cardinalidad exacta (`origen` → `destino`
 | 58 | `usuario` → `alerta_predictiva` | `0..1 : 0..N` | Registra qué supervisor reconoció o gestionó la alerta predictiva. |
 | 59 | `usuario` → `ai_usage` | `1 : 0..N` | Registra cada consumo de IA por usuario para aplicar cuotas de consultas y tokens por ventana de tiempo (Regla 9). |
 | 60 | `maquina` → `ai_usage` | `0..1 : 0..N` | Contextualiza cada invocación de IA (voz o asistente técnico) con la máquina consultada, complementando las trazas en Langfuse. |
-| 61 | Eventos `simap.events` → `notificaciones.notificacion` *(asíncrona)* | `1 : 1` *(por `event_id`)* | Cada evento en RabbitMQ genera un registro de envío en `simap-notifications` con idempotencia por `event_id` y trazabilidad de reintentos SES. |
+| 61 | Eventos `simap.events` → `notificaciones.notificacion` *(asíncrona)* | `1 : 1..N` | Un evento en RabbitMQ (p. ej. `orden.estado_cambiado` con múltiples `destinatarios`) genera un correo por destinatario en `simap-notifications` con idempotencia por `(event_id, destinatario_email)`. |
 
 ---
 
@@ -536,10 +536,10 @@ Cada relación del modelo incluye su cardinalidad exacta (`origen` → `destino`
 | **Componentes y documentos** | `componente`, `documento_tecnico`, `maquina_documento`, `documento_indice` | `componente` tiene `unidad_intervalo` (`DIAS`/`HORAS_USO`) y `valor_intervalo`; `documento_indice` guarda `(tema, pagina_inicio, pagina_fin, palabras_clave, resumen)` para el asistente IA sin enviar PDFs completos. |
 | **Mantenimientos y cierre** | `orden_mantenimiento`, `orden_actividad`, `orden_repuesto`, `orden_servicio_externo`, `adjunto`, `orden_historial`, `leccion_aprendida` | `orden_mantenimiento` incluye `tiempo_real_minutos`, `sin_repuestos`, `sin_servicios_externos`, `causa_falla_id`, `causa_falla_detalle`, `motivo_rechazo`; `orden_historial` audita toda transición de estado; `adjunto` valida pertenencia exclusiva a orden o reporte y límite de 60 s en `AUDIO_VOZ`. |
 | **Reportes y QR** | `reporte_anomalia`, `reporte_anomalia_sintoma` | Mantiene `estado = 'BORRADOR_IA'` + `borrador_ia_json` + `transcripcion_voz` hasta confirmación humana (`confirmado_por`, `confirmado_en`); solo tras confirmación pasa a `REPORTADA` y puede convertirse en orden correctiva. |
-| **Lecturas y semáforo** | `dispositivo_iot`, `lectura_sensor`, `puntaje_salud`, `alerta_predictiva` | `lectura_sensor` aplica `UNIQUE(dispositivo_iot_id, registrado_en)` para idempotencia QoS 1, guarda `temperatura_c`, `humedad_relativa_pct`, `extra JSONB` y `recibido_en` del servidor; `puntaje_salud` guarda puntaje 0–100, color y snapshot `pesos_aplicados` + `detalle_factores`. |
+| **Lecturas y semáforo** | `dispositivo_iot`, `lectura_sensor`, `puntaje_salud`, `alerta_predictiva` | `dispositivo_iot` omite `topico_mqtt` (se deriva de `maquina.codigo_interno`, 3FN) y se identifica por `identificador_dispositivo` (`deviceId` en payload); `lectura_sensor` aplica `UNIQUE(dispositivo_iot_id, registrado_en)` para idempotencia QoS 1, guarda `temperatura_c`, `humedad_relativa_pct`, `extra JSONB` y `recibido_en`; `puntaje_salud` guarda puntaje 0–100, color y snapshot `pesos_aplicados` + `detalle_factores`. |
 | **Control de IA** | `ai_cuota_usuario`, `ai_usage` | `ai_cuota_usuario` define límites por ventana de tiempo por usuario; `ai_usage` registra tokens, latencia, modelo, fallback y `trace_id_langfuse`. |
 | **Auditoría (esquema `auditoria`)** | `auditoria.registro_auditoria` | Esquema independiente solo `INSERT`/`SELECT`, columna `detalle JSONB` e índice compuesto `(entidad, entidad_id, registrado_en DESC)`. |
-| **Notificaciones (`simap-notifications`)** | `notificaciones.notificacion` | Esquema desacoplado de `simap-core`; `event_id UNIQUE` (idempotencia RabbitMQ), `routing_key`, `plantilla`, `intentos`, `message_id_ses`, estado `PENDIENTE|ENVIADA|FALLIDA|DLQ`. |
+| **Notificaciones (`simap-notifications`)** | `notificaciones.notificacion` | Esquema propio en [`schema-notifications.sql`](schema-notifications.sql) desacoplado de `simap-core`; `UNIQUE (event_id, destinatario_email)` para idempotencia multi-destinatario, `routing_key`, `plantilla`, `intentos`, `message_id_ses`, estado `PENDIENTE`, `ENVIADA`, `FALLIDA`, `DLQ`. |
 
 ---
 
@@ -548,12 +548,12 @@ Cada relación del modelo incluye su cardinalidad exacta (`origen` → `destino`
 | Regla (`CLAUDE.md`) | Soporte en el modelo de datos | Validación complementaria en `domain/` |
 | :---: | :--- | :--- |
 | **1** | `usuario.contrasena_hash` nullable hasta activación + tabla `token_activacion` (`token_hash`, `expira_en`, `usado_en`). | Sin endpoint de registro público; invalidar tokens previos al reenviar invitación. |
-| **2** | `permiso` (catálogo fijo), `rol` (`es_sistema`, `es_plantilla`), `rol_permiso`, `usuario.rol_id`. | Impedir editar/borrar `ADMINISTRADOR`; garantizar siempre ≥ 1 usuario activo con `ROL_GESTIONAR`. |
+| **2** | `permiso` (catálogo fijo), `rol` (`es_sistema`, `es_plantilla`), `rol_permiso` (sembrado con la matriz por defecto), `usuario.rol_id`. | Impedir editar/borrar `ADMINISTRADOR`; garantizar siempre ≥ 1 usuario activo con `ROL_GESTIONAR`. El usuario semilla inicial `ADMINISTRADOR` se crea al iniciar `simap-core` leyendo credenciales por entorno (nunca en el DDL). |
 | **3** | `maquina.estado` inicia en `PENDIENTE_ACTIVACION`; relación `maquina_documento` → `documento_tecnico` (`tipo_documento = 'MANUAL'`). | Bloquear transición a `ACTIVA` si no existe al menos un documento de tipo `MANUAL` asociado. |
 | **4** | `componente` con `unidad_intervalo` (`DIAS`/`HORAS_USO`), `valor_intervalo`, `ultimo_mantenimiento_en`, `horas_ultimo_mantenimiento`. | Calcular vencimiento según días transcurridos o delta de `maquina.horas_uso_acumuladas`. |
 | **5** | `orden_mantenimiento` con `generada_automaticamente`, `supervisor_id`, `tecnico_asignado_id`. | El planificador crea la preventiva en `PROGRAMADA`; solo un usuario con `ORDEN_CREAR` programa/asigna; la IA nunca escribe órdenes. |
 | **6** | `orden_mantenimiento.estado` + `motivo_rechazo` + `orden_historial` con `CHECK` de motivo obligatorio en `RECHAZADA`. | Máquina de estados estricta (`PROGRAMADA → ASIGNADA → EN_EJECUCION → FINALIZADA → APROBADA`, o `RECHAZADA → EN_EJECUCION`). |
-| **7** | `tiempo_real_minutos`, `sin_repuestos`, `sin_servicios_externos`, `causa_falla_id`, `causa_falla_detalle`, `orden_actividad.completada`, `orden_repuesto`, `orden_servicio_externo`, `adjunto` opcional. | Verificar al finalizar: todas las actividades completas, tiempo real > 0, (repuestos > 0 o `sin_repuestos`), (servicios > 0 o `sin_servicios_externos`) y causa obligatoria si es `CORRECTIVA`. |
+| **7** | `tiempo_real_minutos`, `sin_repuestos`, `sin_servicios_externos`, `causa_falla_id`, `causa_falla_detalle`, `orden_actividad.completada`, `orden_repuesto`, `orden_servicio_externo`, `adjunto` opcional + red de seguridad `CHECK` en BD para tiempo real y causa de falla en correctivas finalizadas/aprobadas. | Verificar al finalizar: todas las actividades completas, tiempo real > 0, (repuestos > 0 o `sin_repuestos`), (servicios > 0 o `sin_servicios_externos`) y causa obligatoria si es `CORRECTIVA`. |
 | **8** | `maquina.estado = 'EN_MANTENIMIENTO'`. | Al iniciar una orden `CORRECTIVA` (`EN_EJECUCION`), pasar la máquina a `EN_MANTENIMIENTO`; al aprobarla (`APROBADA`), retornarla a `ACTIVA` si no hay otra correctiva abierta. |
 | **9** | `ai_cuota_usuario` + `ai_usage` indexado por `(usuario_id, creado_en DESC)`. | Consultar consumo acumulado en la ventana activa antes de invocar al microservicio de IA (`simap-ai`). |
 | **10** | `maquina.token_qr` (`UUID UNIQUE`), `reporte_anomalia` (`origen`, `estado = 'BORRADOR_IA'`, `transcripcion_voz`, `borrador_ia_json`), `adjunto.duracion_segundos <= 60`. | Exigir autenticación al abrir QR; redirigir por permiso (operador → reportar; técnico/supervisor → ficha). |
@@ -564,17 +564,19 @@ Cada relación del modelo incluye su cardinalidad exacta (`origen` → `destino`
 
 1. **1FN (atomicidad):** no existen listas separadas por comas ni grupos repetitivos; síntomas, permisos, manuales, actividades, repuestos y servicios externos están modelados en tablas hijas/asociativas. `JSONB` se restringe exclusivamente a metadatos semiestructurados y extensibles acordados en ADR 0002 (`lectura_sensor.extra`, `maquina.especificaciones_extra`, `puntaje_salud.detalle_factores`, `auditoria.registro_auditoria.detalle`, `reporte_anomalia.borrador_ia_json`).
 2. **2FN (dependencia funcional completa):** todas las tablas con clave compuesta (`rol_permiso`, `maquina_documento`, `reporte_anomalia_sintoma`) no contienen atributos no-clave con dependencia parcial.
-3. **3FN (sin dependencias transitivas):**
+3. **3FN (sin dependencias transitivas) e integridad referencial cruzada:**
    - La temperatura máxima admisible del devanado depende de `clase_aislamiento`, no directamente de `maquina` → extraída a `clase_aislamiento`.
    - Los atributos constructivos del motor (`tiene_escobillas`, `riesgo_desmagnetizacion`, `requiere_driver_o_vfd`) viven en `construccion_rotor` y `principio_funcionamiento`, no duplicados en `maquina`.
+   - `dispositivo_iot` no almacena `topico_mqtt`, pues el tópico de lecturas (`simap/maquinas/<codigo_interno>/lecturas`) depende transitivamente de `maquina.codigo_interno` y el tópico LWT de `identificador_dispositivo`; así se preserva 3FN y se admiten múltiples ESP32 en una misma máquina.
    - `lectura_sensor.maquina_id` es una desnormalización controlada e intencional (referencia histórica inmutable): registra qué motor estaba siendo medido en ese instante, incluso si el ESP32 (`dispositivo_iot`) es reasignado a otro motor posteriormente.
+   - **Claves foráneas compuestas (`MATCH SIMPLE`):** para garantizar consistencia entre entidades relacionadas también en BD (además de `domain/`), `orden_mantenimiento(componente_id, maquina_id)` referencia a `componente(id, maquina_id)`, `reporte_anomalia(orden_mantenimiento_id, maquina_id)` referencia a `orden_mantenimiento(id, maquina_id)` y `leccion_aprendida(maquina_id, tipo_maquina_id)` referencia a `maquina(id, tipo_maquina_id)`.
 
 ---
 
 ## 7. Alineación con la Arquitectura Hexagonal y Microservicios
 
 - **Propiedad de datos por servicio:**
-  - `apps/simap-core` es dueño exclusivo de los esquemas `public` y `auditoria`. Las entidades JPA residen en `<modulo>/infrastructure/persistence/` y se mapean hacia entidades puras en `<modulo>/domain/` sin anotaciones JPA ni Spring.
-  - `apps/simap-notifications` es dueño exclusivo de `notificaciones.notificacion`, desacoplado de `simap-core` mediante eventos RabbitMQ (`simap.events`).
+  - `apps/simap-core` es dueño exclusivo de los esquemas `public` y `auditoria` ([`schema.sql`](schema.sql)). Las entidades JPA residen en `<modulo>/infrastructure/persistence/` y se mapean hacia entidades puras en `<modulo>/domain/` sin anotaciones JPA ni Spring.
+  - `apps/simap-notifications` es dueño exclusivo del esquema `notificaciones` ([`schema-notifications.sql`](schema-notifications.sql)) dentro de la misma instancia PostgreSQL de RDS (ADR 0002), con migraciones y credenciales independientes de `simap-core` (ADR 0003) y desacoplado mediante eventos RabbitMQ (`simap.events`).
   - `apps/simap-ai` y `apps/simap-ai-audit` no acceden directamente a la base de `simap-core`; `simap-core` persiste el control de cuotas (`ai_cuota_usuario`, `ai_usage`) y enlaza `trace_id_langfuse` como referencia de auditoría.
 - **Particionamiento futuro (ADR 0002):** `lectura_sensor` y `auditoria.registro_auditoria` están diseñadas con `registrado_en TIMESTAMPTZ NOT NULL` e índices descendentes para habilitar particionamiento mensual nativo en PostgreSQL sin cambiar las consultas de negocio.
