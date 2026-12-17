@@ -23,3 +23,7 @@ coverage/
 *.iml
 .DS_Store
 Thumbs.db
+
+
+# DB
+propuesta_modelo_datos_simap.md
