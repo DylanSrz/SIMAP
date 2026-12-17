@@ -1,0 +1,12 @@
+spring:
+  config:
+    activate:
+      on-profile: "dev & !prod"
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui
+    disable-swagger-default-url: true

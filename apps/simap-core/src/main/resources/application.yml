@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: simap-core
+  profiles:
+    default: dev
+  web:
+    resources:
+      add-mappings: false
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
