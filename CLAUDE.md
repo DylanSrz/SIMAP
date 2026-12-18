@@ -82,6 +82,7 @@ Cada módulo de `simap-core` y los demás microservicios con lógica de dominio 
 ```
 
 - Las dependencias apuntan hacia adentro: `infrastructure` → `application` → `domain`. El dominio nunca importa nada de afuera.
+- En `simap-core`, la configuración técnica para varios módulos vive en `com.simap.core.infrastructure`. Las reglas y los puertos de cada módulo conservan su ubicación en `domain` y `application`.
 - Las entidades JPA viven en `infrastructure` y se mapean a entidades de dominio.
 - Todo servicio externo (QVAC, correo, S3, MQTT, RabbitMQ, Langfuse) se usa a través de un puerto.
 - `simap-core` no llama a `simap-notifications` por HTTP: los eventos pasan por RabbitMQ y el receptor de eventos.

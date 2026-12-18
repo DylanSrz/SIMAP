@@ -12,14 +12,15 @@ class ArquitecturaTest {
     private static final String DOMINIO = "com.simap.core.*.domain..";
     private static final String APLICACION = "com.simap.core.*.application..";
     private static final String INFRAESTRUCTURA = "com.simap.core.*.infrastructure..";
+    private static final String INFRAESTRUCTURA_TRANSVERSAL = "com.simap.core.infrastructure..";
     private static final JavaClasses PRODUCCION = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
             .importPackagesOf(SimapCoreApplication.class);
 
     @Test
-    void cadaClasePerteneceAUnaCapaSalvoElArranque() {
+    void cadaClasePerteneceAUnaCapaOALaInfraestructuraTransversalSalvoElArranque() {
         classes().that().doNotHaveFullyQualifiedName(SimapCoreApplication.class.getName())
-                .should().resideInAnyPackage(DOMINIO, APLICACION, INFRAESTRUCTURA)
+                .should().resideInAnyPackage(DOMINIO, APLICACION, INFRAESTRUCTURA, INFRAESTRUCTURA_TRANSVERSAL)
                 .allowEmptyShould(false)
                 .check(PRODUCCION);
     }

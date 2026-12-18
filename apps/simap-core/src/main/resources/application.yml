@@ -2,7 +2,7 @@ spring:
   application:
     name: simap-core
   profiles:
-    default: dev
+    default: prod
   web:
     resources:
       add-mappings: false
