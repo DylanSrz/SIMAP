@@ -32,11 +32,43 @@ Ejemplo:
 }
 ```
 
-## Lecturas de sensores
+## Lecturas de sensores (MQTT)
 
-Las lecturas llegan por MQTT a `simap-core`, que las guarda; no generan eventos en RabbitMQ ([ADR 0007](adr/0007-descarta-auditor-mqtt-y-ordenes-predictivas.md)).
+Las lecturas llegan por MQTT (broker Eclipse Mosquitto) directamente a `simap-core` con Spring Integration MQTT, que las valida y persiste en `lectura_sensor`; **no generan eventos en RabbitMQ** ([ADR 0007](adr/0007-descarta-auditor-mqtt-y-ordenes-predictivas.md)). El ESP32 y el simulador publican con exactamente el mismo formato JSON.
+
+- **Tópico de publicación:** `simap/maquinas/<codigo_interno>/lecturas` (suscripción de `simap-core`: `simap/maquinas/+/lecturas`, **QoS 1**).
+- **Tópico LWT opcional (conectividad):** `simap/dispositivos/<deviceId>/estado` (payload `"online"` o `"offline"`, mensaje retenido) para actualizar `dispositivo_iot.estado` y `ultima_conexion_en`.
+- **Idempotencia:** `simap-core` controla reentregas de QoS 1 por el par `(deviceId, timestamp)` (`UNIQUE (dispositivo_iot_id, registrado_en)`).
+- **Marca de tiempo:** formato ISO-8601 en UTC (`timestamp`). Si el ESP32 no cuenta con sincronización NTP al enviar, `simap-core` utiliza la marca temporal de recepción del servidor (`recibido_en`).
+
+### Formato del payload JSON (lecturas)
+
+| Campo | Tipo | Obligatorio | Descripción |
+| --- | --- | --- | --- |
+| `deviceId` | `string` | Sí | Identificador único del ESP32 o simulador (`dispositivo_iot.identificador_dispositivo`) |
+| `codigoMotor` | `string` | Sí | Código interno de la máquina (`maquina.codigo_interno`), consistente con `<codigo_interno>` del tópico |
+| `temperaturaC` | `number \| null` | Sí* | Temperatura medida en °C |
+| `humedadRelativaPct` | `number \| null` | Sí* | Humedad relativa en % (0 a 100) |
+| `timestamp` | `string` (ISO-8601 UTC) | Sí | Instante de captura en el dispositivo (`lectura_sensor.registrado_en`) |
+| `origen` | `"ESP32" \| "SIMULADOR"` | Sí | Origen de la lectura (`lectura_sensor.origen`) |
+| `extra` | `object` | No | Variables futuras o metadatos adicionales almacenados en `lectura_sensor.extra` (`JSONB`) |
+
+*\*Al menos una variable medida (`temperaturaC` o `humedadRelativaPct`) debe venir presente y dentro de rango físico válido.*
+
+Ejemplo:
+
+```json
+{
+  "deviceId": "esp32-mot-001",
+  "codigoMotor": "MOT-001",
+  "temperaturaC": 68.4,
+  "humedadRelativaPct": 54.2,
+  "timestamp": "2026-12-16T15:30:00Z",
+  "origen": "ESP32",
+  "extra": {}
+}
+```
 
 ## Pendiente de definir
 
-- Formato del mensaje MQTT que publican el ESP32 y el simulador en `simap/maquinas/<codigo>/lecturas` (variables de la primera fase: temperatura y humedad).
 - Contratos entre `simap-core` y el servicio de IA (petición y respuesta de la estructuración de voz y del asistente).

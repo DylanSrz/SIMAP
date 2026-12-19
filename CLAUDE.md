@@ -82,6 +82,7 @@ Cada módulo de `simap-core` y los demás microservicios con lógica de dominio 
 ```
 
 - Las dependencias apuntan hacia adentro: `infrastructure` → `application` → `domain`. El dominio nunca importa nada de afuera.
+- En `simap-core`, la configuración técnica para varios módulos vive en `com.simap.core.infrastructure`. Las reglas y los puertos de cada módulo conservan su ubicación en `domain` y `application`.
 - Las entidades JPA viven en `infrastructure` y se mapean a entidades de dominio.
 - Todo servicio externo (QVAC, correo, S3, MQTT, RabbitMQ, Langfuse) se usa a través de un puerto.
 - `simap-core` no llama a `simap-notifications` por HTTP: los eventos pasan por RabbitMQ y el receptor de eventos.
@@ -126,9 +127,22 @@ Cada regla debe tener pruebas unitarias del dominio (JUnit 5 + Mockito en Java, 
 
 ## Modelo de datos (resumen)
 
-Tablas del core: `usuario`, `rol`, `permiso`, `rol_permiso`, `area`, `tipo_maquina` (catálogo: en el MVP solo motor eléctrico), `maquina` (incluye `token_qr`, el tipo y los datos de placa), `componente`, `documento_tecnico`, `documento_indice`, `orden_mantenimiento`, `orden_actividad`, `orden_repuesto`, `orden_servicio_externo`, `adjunto`, `orden_historial`, `reporte_anomalia`, `lectura_sensor` (JSONB `extra`), `alerta_predictiva`, `puntaje_salud`, `leccion_aprendida`, `ai_usage`, `auditoria` (esquema propio, solo inserciones). En `simap-notifications`: `notificacion`. Modelo en 3FN.
+Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Documentación, diagramas ER, justificación de relaciones y DDL de referencia en `docs/datos/modelo-datos.md`, `docs/datos/schema.sql` (`simap-core`) y `docs/datos/schema-notifications.sql` (`simap-notifications`).
 
-Criterio para clasificaciones (propuesta de Jesús del 14 de diciembre, a decidir por Valentina en el modelo de datos): valores cortos y estables como enums en el código (estado, prioridad, severidad, estado de aprobación); clasificaciones que crecen o necesitan más datos como tablas de catálogo (tipos de motor, tipos de falla, causas, síntomas, actividades, repuestos). La página "Investigación: Tipos de motores eléctricos" de Notion propone los campos normalizados del motor (`tipo_alimentacion`, `fases`, `principio_funcionamiento`, `construccion_rotor`, `sistema_control`) y los datos de placa.
+- **Esquema `public` (`simap-core`, 37 tablas):**
+  - *Seguridad y configuración:* `rol`, `permiso`, `rol_permiso`, `usuario`, `token_activacion`, `parametro_sistema`.
+  - *Catálogos de activos y clasificación del motor:* `area` (jerárquica), `tipo_maquina` (en el MVP solo `MOTOR_ELECTRICO`, extensible a generadores y transformadores), `clase_aislamiento` (IEC 60085 con `temp_max_devanado_c`), `principio_funcionamiento`, `construccion_rotor`, `sistema_control`.
+  - *Inventario y documentos técnicos:* `maquina` (incluye `token_qr`, `area_id`, `tipo_maquina_id`, los 12 grupos de datos de placa, los 5 campos normalizados del motor —`tipo_alimentacion`, `fases`, `principio_funcionamiento_id`, `construccion_rotor_id`, `sistema_control_id`—, umbrales calibrables y `especificaciones_extra` JSONB), `componente`, `documento_tecnico`, `maquina_documento` (N:M), `documento_indice`.
+  - *Catálogos operativos:* `tipo_falla`, `causa_falla`, `sintoma`, `catalogo_actividad`, `catalogo_repuesto` (sin costos ni stock).
+  - *Control de IA:* `ai_cuota_usuario`, `ai_usage`.
+  - *Mantenimiento, anomalías y memoria de planta:* `orden_mantenimiento` (solo `PREVENTIVA` y `CORRECTIVA`), `orden_actividad`, `orden_repuesto`, `orden_servicio_externo`, `orden_historial`, `reporte_anomalia` (borrador IA aislado hasta confirmación humana), `reporte_anomalia_sintoma` (N:M), `adjunto` (audio máx. 60 s), `leccion_aprendida`.
+  - *Telemetría IoT, semáforo y alertas:* `dispositivo_iot` (identificado por `identificador_dispositivo` en payload MQTT; el tópico se deriva de `maquina.codigo_interno`), `lectura_sensor` (JSONB `extra`, idempotencia por `dispositivo_iot_id` + `registrado_en`), `puntaje_salud`, `alerta_predictiva`.
+- **Esquema `auditoria` (`simap-core`, solo inserciones):** `auditoria.registro_auditoria` (detalle en JSONB, índice por entidad y fecha; ADR 0002).
+- **Esquema `notificaciones` (`simap-notifications`, misma instancia PostgreSQL con esquema y migraciones propias):** `notificaciones.notificacion` (desacoplada vía RabbitMQ, idempotencia por `event_id` + `destinatario_email`).
+
+**Criterio aplicado de Enums frente a Catálogos (ver detalle completo en `docs/datos/modelo-datos.md` §3):**
+- **Enums (25, `enum` en dominio + `VARCHAR` con `CHECK` en PostgreSQL):** valores cortos y cerrados que gobiernan máquinas de estados, reglas de negocio o estándares cerrados (estados, prioridades, severidades, escalas IEC, colores del semáforo, tipos de orden).
+- **Tablas de catálogo (12):** clasificaciones extensibles, administrables o con metadatos técnicos propios (`permiso`, `area`, `tipo_maquina`, `clase_aislamiento`, `principio_funcionamiento`, `construccion_rotor`, `sistema_control`, `tipo_falla`, `causa_falla`, `sintoma`, `catalogo_actividad`, `catalogo_repuesto`).
 
 ## IA en el producto
 
@@ -189,3 +203,4 @@ Criterio para clasificaciones (propuesta de Jesús del 14 de diciembre, a decidi
 | 16 dic | Se descarta el auditor de señales MQTT (quedan 5 microservicios); MQTT no publica eventos en RabbitMQ; solo órdenes preventivas y correctivas | Hilo de Slack #todo-simap, ADR 0007 |
 | 16 dic | Alcance del MVP: solo motores eléctricos, con modelo de datos genérico (`maquina` + `tipo_maquina`) para sumar generadores y transformadores en el futuro. Confirmado por el PO | Hilo de Slack #todo-simap |
 | 16 dic | Dueños: receptor de eventos, Dylan; servicio de IA y auditor de IA, Mateo. Lenguajes: receptor de eventos en NestJS; servicio de IA y auditor de IA en Python | Hilo de Slack #todo-simap |
+| 17 dic | Modelo de datos relacional en 3FN (39 tablas en 3 esquemas: `public`, `auditoria` y `notificaciones`), criterio de 25 enums frente a 12 catálogos y DDL separado para `simap-core` y `simap-notifications` | `docs/datos/modelo-datos.md`, PR #91, Notion |
