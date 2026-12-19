@@ -45,8 +45,10 @@ Todos se ejecutan desde `infra/`.
 | Detener (conserva los datos) | `docker compose down` |
 | Borrar también los datos | `docker compose down -v` |
 | Consola de PostgreSQL | `docker compose exec postgres psql -U simap -d simap` |
-| Escuchar lecturas MQTT | `docker compose exec mosquitto mosquitto_sub -t 'simap/maquinas/+/lecturas' -v` |
-| Publicar una lectura de prueba | `docker compose exec mosquitto mosquitto_pub -t 'simap/maquinas/MTR-001/lecturas' -m '{"temperatura":45.2,"humedad":60}'` |
+| Escuchar lecturas MQTT | `docker compose exec mosquitto mosquitto_sub -q 1 -t 'simap/maquinas/+/lecturas' -v` |
+| Publicar una lectura de prueba | `docker compose exec mosquitto mosquitto_pub -q 1 -t 'simap/maquinas/MOT-001/lecturas' -m '{"deviceId":"simulador-01","codigoMotor":"MOT-001","temperaturaC":45.2,"humedadRelativaPct":60,"timestamp":"2026-12-18T15:30:00Z","origen":"SIMULADOR"}'` |
+
+El formato de las lecturas lo define el contrato en [`docs/eventos.md`](../docs/eventos.md#lecturas-de-sensores-mqtt).
 
 ### Datos
 
