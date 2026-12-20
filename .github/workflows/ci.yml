@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+# Si llega un push nuevo al mismo PR, cancela la ejecución anterior
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  cambios:
+    name: Detectar cambios
+    runs-on: ubuntu-latest
+    outputs:
+      java: ${{ steps.servicios.outputs.java }}
+      node: ${{ steps.servicios.outputs.node }}
+      python: ${{ steps.servicios.outputs.python }}
+      angular: ${{ steps.servicios.outputs.angular }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Filtrar rutas que cambiaron
+        uses: dorny/paths-filter@v3
+        id: filtro
+        with:
+          filters: |
+            workflow:
+              - '.github/workflows/ci.yml'
+            simap-core:
+              - 'apps/simap-core/**'
+            simap-notifications:
+              - 'apps/simap-notifications/**'
+            simap-events:
+              - 'apps/simap-events/**'
+            simap-ai:
+              - 'apps/simap-ai/**'
+            simap-ai-audit:
+              - 'apps/simap-ai-audit/**'
+            web:
+              - 'apps/web/**'
+
+      - name: Armar la lista de servicios a verificar
+        id: servicios
+        env:
+          CAMBIOS: ${{ steps.filtro.outputs.changes }}
+          TODOS: ${{ steps.filtro.outputs.workflow }}
+        run: |
+          # $1 = archivo que indica que el servicio ya tiene código; el resto = servicios
+          lista() {
+            local archivo=$1; shift
+            for s in "$@"; do
+              if [[ "$TODOS" == "true" ]] || jq -e --arg s "$s" 'index($s)' <<<"$CAMBIOS" > /dev/null; then
+                if [[ -f "apps/$s/$archivo" ]]; then
+                  echo "$s"
+                else
+                  echo "- \`apps/$s\`: sin \`$archivo\` todavía, se omite" >> "$GITHUB_STEP_SUMMARY"
+                fi
+              fi
+            done | jq -R . | jq -sc .
+          }
+          {
+            echo "java=$(lista pom.xml simap-core)"
+            echo "node=$(lista package.json simap-notifications simap-events)"
+            echo "python=$(lista pyproject.toml simap-ai simap-ai-audit)"
+            echo "angular=$(lista package.json web)"
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [cambios]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar el resultado de los jobs
+        env:
+          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Resultados: $RESULTADOS"
+          if [[ "$RESULTADOS" == *failure* || "$RESULTADOS" == *cancelled* ]]; then
+            echo "Al menos un job falló o se canceló"
+            exit 1
+          fi
