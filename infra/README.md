@@ -27,6 +27,7 @@ docker compose ps      # espera a que todos digan (healthy)
 | RabbitMQ (AMQP) | `localhost:5672` | `rabbitmq:5672` | Bus de eventos `simap.events` |
 | RabbitMQ (consola) | http://localhost:15672 | — | Ver colas y mensajes |
 | Mosquitto (MQTT) | `localhost:1883` | `mosquitto:1883` | Lecturas de sensores |
+| Servicio de IA (`simap-ai`) | `localhost:8001` | `simap-ai:8001` | Inferencia IA sobre QVAC (`/health`, `/docs`) |
 
 Los puertos de tu máquina se cambian en `.env` (`POSTGRES_PORT`, `RABBITMQ_PORT`, `RABBITMQ_MANAGEMENT_PORT`, `MQTT_PORT`). Los usuarios y claves también están en `.env`.
 
