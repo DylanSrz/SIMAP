@@ -23,6 +23,22 @@ services:
   #     rabbitmq:
   #       condition: service_healthy
 
+  simap-ai:
+    build: ../apps/simap-ai
+    container_name: simap-ai
+    restart: unless-stopped
+    environment:
+      SIMAP_AI_ENV: ${SIMAP_AI_ENV:-dev}
+      QVAC_BASE_URL: ${QVAC_BASE_URL:-http://host.docker.internal:11435/v1}
+      QVAC_API_KEY: ${QVAC_API_KEY:-local-qvac}
+      QVAC_LLM_MODEL: ${QVAC_LLM_MODEL:-qwen2.5-3b-instruct}
+      QVAC_TIMEOUT_SECONDS: ${QVAC_TIMEOUT_SECONDS:-30}
+      QVAC_HEALTH_TIMEOUT_SECONDS: ${QVAC_HEALTH_TIMEOUT_SECONDS:-1.5}
+    ports:
+      - "${SIMAP_AI_PORT:-8001}:8001"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
   postgres:
     image: postgres:16-alpine
     container_name: simap-postgres

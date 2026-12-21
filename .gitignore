@@ -17,6 +17,14 @@ dist/
 coverage/
 *.log
 
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
 # IDE y sistema
 .idea/
 .vscode/
