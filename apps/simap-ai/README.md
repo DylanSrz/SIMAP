@@ -51,29 +51,34 @@ uv run uvicorn simap_ai.infrastructure.main:app --reload --port 8001 --env-file 
 ```json
 {
   "plugins": ["@qvac/sdk/llamacpp-completion/plugin"],
+  "loggerConsoleOutput": true,
+  "loggerLevel": "info",
   "serve": {
     "models": {
-      "qwen2.5-3b-instruct": {
-        "model": "QWEN2_5_3B_INSTRUCT_Q4_0",
+      "llama-3.2-1b-instruct": {
+        "model": "LLAMA_3_2_1B_INST_Q4_0",
         "default": true,
-        "preload": true
+        "preload": true,
+        "config": {
+          "ctxSize": 1024
+        }
       }
     }
   }
 }
 ```
 
-2. Arranca el servidor HTTP compatible con OpenAI de QVAC (por defecto escucha en el puerto `11434`):
+2. Arranca el servidor HTTP compatible con OpenAI de QVAC con `@qvac/sdk-tools` (el CLI actual escucha por defecto en el puerto **`11435`**; el subcomando antiguo `qvac serve openai` está deprecado):
 
 ```powershell
-qvac-sdk serve --openai
-# o en versiones anteriores del CLI: qvac serve openai
+qvac-sdk serve --openai --no-default --config qvac.config.json
+# Si necesitas cambiar el puerto (por ejemplo a 11434), añade --port 11434
 ```
 
-3. Verifica que el modelo responde y que `QVAC_BASE_URL` apunta al puerto activo (si tu instalación de QVAC usa `11435`, ajústalo en `.env`):
+3. Verifica que el modelo responde y que `QVAC_BASE_URL` apunta al puerto activo:
 
 ```powershell
-Invoke-RestMethod http://localhost:11434/v1/models
+Invoke-RestMethod http://localhost:11435/v1/models
 ```
 
 ## Variables de entorno
@@ -84,7 +89,7 @@ Usa [`.env.example`](.env.example) como referencia. Ningún secreto se versiona 
 | --- | --- | --- |
 | `SIMAP_AI_ENV` | `dev` | Valores permitidos: `dev` o `prod` (otros fallan al arrancar). `dev` habilita `/docs`, `/openapi.json` y `/api/v1/ia/prueba`; `prod` los desactiva. |
 | `SIMAP_AI_PORT` | `8001` | Puerto HTTP expuesto por el servicio (en Docker Compose). |
-| `QVAC_BASE_URL` | `http://localhost:11434/v1` | URL base del servidor QVAC compatible con OpenAI. |
+| `QVAC_BASE_URL` | `http://localhost:11435/v1` | URL base del servidor QVAC compatible con OpenAI. |
 | `QVAC_API_KEY` | `local-qvac` | Clave opcional enviada en `Authorization: Bearer ...`. |
 | `QVAC_LLM_MODEL` | `qwen2.5-3b-instruct` | Alias del modelo LLM declarado en `serve.models` de `qvac.config.json`. |
 | `QVAC_TIMEOUT_SECONDS` | `30` | Timeout en segundos para peticiones de inferencia. |
@@ -117,6 +122,6 @@ docker compose up -d --build simap-ai
 docker compose ps
 ```
 
-Dentro de Docker, `QVAC_BASE_URL` apunta por defecto a `http://host.docker.internal:11434/v1` para conectarse al servidor QVAC que corre en tu máquina host.
+Dentro de Docker, `QVAC_BASE_URL` apunta por defecto a `http://host.docker.internal:11435/v1` para conectarse al servidor QVAC que corre en tu máquina host.
 
 Responsable: Mateo (`@tsuhikuriislife-lab`).

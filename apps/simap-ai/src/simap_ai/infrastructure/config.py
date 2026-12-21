@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 ENTORNO_DEFECTO = "dev"
 ENTORNOS_PERMITIDOS = frozenset({"dev", "prod"})
-QVAC_BASE_URL_DEFECTO = "http://localhost:11434/v1"
+QVAC_BASE_URL_DEFECTO = "http://localhost:11435/v1"
 QVAC_API_KEY_DEFECTO = "local-qvac"
 QVAC_LLM_MODEL_DEFECTO = "qwen2.5-3b-instruct"
 QVAC_TIMEOUT_DEFECTO = 30.0
