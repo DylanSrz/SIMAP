@@ -1,0 +1,232 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+# Si llega un push nuevo al mismo PR, cancela la ejecución anterior
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# Versiones de los entornos: se cambian aquí para todos los servicios
+env:
+  NODE_VERSION: '24'
+  PYTHON_VERSION: '3.12'
+
+jobs:
+  cambios:
+    name: Detectar cambios
+    runs-on: ubuntu-latest
+    outputs:
+      java: ${{ steps.servicios.outputs.java }}
+      node: ${{ steps.servicios.outputs.node }}
+      python: ${{ steps.servicios.outputs.python }}
+      angular: ${{ steps.servicios.outputs.angular }}
+    steps:
+      # actions/checkout no soporta repositorios SHA-256: se descarga a mano.
+      # El ancla &descargar permite reutilizar este step en los demás jobs.
+      - &descargar
+        name: Descargar el código
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch --quiet --depth=1 --no-tags origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+          git log -1 --oneline
+
+      - name: Armar la lista de servicios a verificar
+        id: servicios
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ANTES: ${{ github.event.before }}
+        run: |
+          # Archivos que cambiaron, según la API de GitHub (no depende del historial de Git)
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            archivos=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
+          elif [[ -z "$ANTES" || "$ANTES" =~ ^0+$ ]]; then
+            archivos=""
+          else
+            archivos=$(gh api "repos/$GITHUB_REPOSITORY/compare/$ANTES...$GITHUB_SHA" --jq '.files[].filename')
+          fi
+          printf 'Archivos cambiados:\n%s\n' "$archivos"
+
+          # Se verifica todo si cambia el workflow, si no hay con qué comparar
+          # o si son 300 archivos o más (la API de comparación no lista más)
+          todos=false
+          if [[ -z "$archivos" ]] || grep -qx '.github/workflows/ci.yml' <<<"$archivos" \
+            || (( $(wc -l <<<"$archivos") >= 300 )); then
+            todos=true
+          fi
+          echo "Verificar todo: $todos"
+
+          # $1 = archivo que indica que el servicio ya tiene código; el resto = servicios
+          lista() {
+            local archivo=$1; shift
+            for s in "$@"; do
+              if [[ "$todos" == "true" ]] || grep -q "^apps/$s/" <<<"$archivos"; then
+                if [[ -f "apps/$s/$archivo" ]]; then
+                  echo "$s"
+                else
+                  echo "- \`apps/$s\`: sin \`$archivo\` todavía, se omite" >> "$GITHUB_STEP_SUMMARY"
+                fi
+              fi
+            done | jq -R . | jq -sc .
+          }
+          {
+            echo "java=$(lista pom.xml simap-core)"
+            echo "node=$(lista package.json simap-notifications simap-events)"
+            echo "python=$(lista pyproject.toml simap-ai simap-ai-audit)"
+            echo "angular=$(lista package.json web)"
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  java:
+    name: Java (${{ matrix.servicio }})
+    needs: cambios
+    if: needs.cambios.outputs.java != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        servicio: ${{ fromJSON(needs.cambios.outputs.java) }}
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.servicio }}
+    steps:
+      - *descargar
+
+      - name: Instalar JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: apps/${{ matrix.servicio }}/pom.xml
+
+      - name: Compilar y probar
+        run: ./mvnw -B -ntp verify
+
+  nestjs:
+    name: NestJS (${{ matrix.servicio }})
+    needs: cambios
+    if: needs.cambios.outputs.node != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        servicio: ${{ fromJSON(needs.cambios.outputs.node) }}
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.servicio }}
+    steps:
+      - *descargar
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/${{ matrix.servicio }}/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Pruebas (Jest)
+        run: npm test -- --ci
+
+      - name: Compilar
+        run: npm run build --if-present
+
+  python:
+    name: Python (${{ matrix.servicio }})
+    needs: cambios
+    if: needs.cambios.outputs.python != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        servicio: ${{ fromJSON(needs.cambios.outputs.python) }}
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.servicio }}
+    steps:
+      - *descargar
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: apps/${{ matrix.servicio }}/pyproject.toml
+
+      - name: Instalar dependencias
+        run: pip install -e ".[dev]"
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Pruebas (pytest)
+        run: pytest
+
+  angular:
+    name: Angular (${{ matrix.servicio }})
+    needs: cambios
+    if: needs.cambios.outputs.angular != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        servicio: ${{ fromJSON(needs.cambios.outputs.angular) }}
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.servicio }}
+    steps:
+      - *descargar
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/${{ matrix.servicio }}/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Compilar
+        run: npm run build
+
+      - name: Pruebas headless
+        run: npm run test:ci
+
+  # Único check requerido en la protección de develop y main
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [cambios, java, nestjs, python, angular]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar el resultado de los jobs
+        env:
+          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Resultados: $RESULTADOS"
+          if [[ "$RESULTADOS" == *failure* || "$RESULTADOS" == *cancelled* ]]; then
+            echo "Al menos un job falló o se canceló"
+            exit 1
+          fi
