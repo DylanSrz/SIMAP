@@ -13,6 +13,13 @@ from simap_ai.domain.exceptions import (
 from simap_ai.infrastructure.config import ConfiguracionAplicacion
 
 
+class RespuestaLivenessDTO(BaseModel):
+    """Contrato HTTP ligero de GET /live."""
+
+    status: str
+    service: str
+
+
 class RespuestaSaludDTO(BaseModel):
     """Contrato HTTP de GET /health."""
 
@@ -70,6 +77,10 @@ def crear_aplicacion(
     consultar_salud = ConsultarSaludServicio(puerto_inferencia)
     ejecutar_prueba = EjecutarPruebaInferencia(puerto_inferencia)
 
+    @app.get("/live", response_model=RespuestaLivenessDTO, tags=["salud"])
+    def verificar_vida() -> RespuestaLivenessDTO:
+        return RespuestaLivenessDTO(status="UP", service="simap-ai")
+
     @app.get("/health", response_model=RespuestaSaludDTO, tags=["salud"])
     def obtener_salud() -> RespuestaSaludDTO:
         resultado = consultar_salud.ejecutar()
@@ -81,36 +92,38 @@ def crear_aplicacion(
             qvac_reachable=resultado.proveedor_disponible,
         )
 
-    @app.post("/api/v1/ia/prueba", response_model=RespuestaPruebaDTO, tags=["prueba"])
-    def probar_modelo(cuerpo: SolicitudPruebaDTO | None = None) -> RespuestaPruebaDTO:
-        prompt = cuerpo.prompt if cuerpo is not None else None
-        try:
-            resultado = ejecutar_prueba.ejecutar(prompt=prompt)
-        except SolicitudInvalidaError as exc:
-            raise HTTPException(
-                status_code=422,
-                detail=str(exc),
-            ) from exc
-        except ProveedorNoDisponibleError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=str(exc),
-            ) from exc
-        except ProveedorInferenciaError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=str(exc),
-            ) from exc
+    if not cfg.es_produccion:
 
-        return RespuestaPruebaDTO(
-            model=resultado.modelo,
-            response=resultado.contenido,
-            latency_ms=resultado.latencia_ms,
-            usage=UsoTokensDTO(
-                prompt_tokens=resultado.uso.prompt_tokens,
-                completion_tokens=resultado.uso.completion_tokens,
-                total_tokens=resultado.uso.total_tokens,
-            ),
-        )
+        @app.post("/api/v1/ia/prueba", response_model=RespuestaPruebaDTO, tags=["prueba"])
+        def probar_modelo(cuerpo: SolicitudPruebaDTO | None = None) -> RespuestaPruebaDTO:
+            prompt = cuerpo.prompt if cuerpo is not None else None
+            try:
+                resultado = ejecutar_prueba.ejecutar(prompt=prompt)
+            except SolicitudInvalidaError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail=str(exc),
+                ) from exc
+            except ProveedorNoDisponibleError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=str(exc),
+                ) from exc
+            except ProveedorInferenciaError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=str(exc),
+                ) from exc
+
+            return RespuestaPruebaDTO(
+                model=resultado.modelo,
+                response=resultado.contenido,
+                latency_ms=resultado.latencia_ms,
+                usage=UsoTokensDTO(
+                    prompt_tokens=resultado.uso.prompt_tokens,
+                    completion_tokens=resultado.uso.completion_tokens,
+                    total_tokens=resultado.uso.total_tokens,
+                ),
+            )
 
     return app

@@ -1,5 +1,6 @@
 """Adaptador de salida para QVAC mediante su API HTTP compatible con OpenAI."""
 
+import logging
 import time
 from typing import Any
 
@@ -10,6 +11,8 @@ from simap_ai.domain.exceptions import (
     ProveedorNoDisponibleError,
 )
 from simap_ai.domain.models import RespuestaInferencia, SolicitudInferencia, UsoTokens
+
+logger = logging.getLogger(__name__)
 
 
 class AdaptadorQvacOpenAI:
@@ -87,8 +90,13 @@ class AdaptadorQvacOpenAI:
                 f"Tiempo de espera agotado al consultar QVAC ({self._timeout_segundos}s)."
             ) from exc
         except httpx.RequestError as exc:
+            logger.warning(
+                "No fue posible conectar con el servidor QVAC en %s: %s",
+                self._base_url,
+                exc,
+            )
             raise ProveedorNoDisponibleError(
-                f"No fue posible conectar con el servidor QVAC en {self._base_url}."
+                "No fue posible conectar con el servidor QVAC."
             ) from exc
 
         latencia_ms = int((time.perf_counter() - inicio) * 1000)
@@ -103,9 +111,12 @@ class AdaptadorQvacOpenAI:
             )
 
         try:
-            cuerpo: dict[str, Any] = respuesta.json()
+            cuerpo = respuesta.json()
         except ValueError as exc:
             raise ProveedorInferenciaError("QVAC devolvió una respuesta que no es JSON.") from exc
+
+        if not isinstance(cuerpo, dict):
+            raise ProveedorInferenciaError("La respuesta de QVAC no es un objeto JSON válido.")
 
         return self._mapear_respuesta(cuerpo, latencia_ms)
 
@@ -141,17 +152,28 @@ class AdaptadorQvacOpenAI:
             uso=uso,
         )
 
-    @staticmethod
-    def _mapear_uso_tokens(uso_crudo: Any) -> UsoTokens:
+    @classmethod
+    def _mapear_uso_tokens(cls, uso_crudo: Any) -> UsoTokens:
         if not isinstance(uso_crudo, dict):
             return UsoTokens()
-        prompt_tokens = int(uso_crudo.get("prompt_tokens", 0) or 0)
-        completion_tokens = int(uso_crudo.get("completion_tokens", 0) or 0)
-        total_tokens = int(
-            uso_crudo.get("total_tokens", prompt_tokens + completion_tokens) or 0
+        prompt_tokens = cls._leer_entero_no_negativo(uso_crudo, "prompt_tokens", 0)
+        completion_tokens = cls._leer_entero_no_negativo(uso_crudo, "completion_tokens", 0)
+        total_tokens = cls._leer_entero_no_negativo(
+            uso_crudo, "total_tokens", prompt_tokens + completion_tokens
         )
         return UsoTokens(
-            prompt_tokens=max(prompt_tokens, 0),
-            completion_tokens=max(completion_tokens, 0),
-            total_tokens=max(total_tokens, 0),
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
         )
+
+    @staticmethod
+    def _leer_entero_no_negativo(datos: dict[str, Any], clave: str, defecto: int) -> int:
+        valor = datos.get(clave)
+        if valor is None:
+            return defecto
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            raise ProveedorInferenciaError(
+                f"El campo '{clave}' en 'usage' de QVAC no es un entero válido."
+            )
+        return max(valor, 0)

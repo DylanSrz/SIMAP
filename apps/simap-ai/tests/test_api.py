@@ -133,7 +133,17 @@ def test_post_prueba_con_error_de_proveedor_devuelve_502() -> None:
     assert respuesta.status_code == 502
 
 
-def test_swagger_disponible_en_dev_y_desactivado_en_prod() -> None:
+def test_get_live_devuelve_200_sin_consultar_proveedor() -> None:
+    app = crear_aplicacion(PuertoStub(disponible=False), configuracion=_config("prod"))
+    client = TestClient(app)
+
+    respuesta = client.get("/live")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {"status": "UP", "service": "simap-ai"}
+
+
+def test_swagger_y_ruta_prueba_disponibles_en_dev_y_desactivados_en_prod() -> None:
     client_dev = TestClient(crear_aplicacion(PuertoStub(), configuracion=_config("dev")))
     client_prod = TestClient(crear_aplicacion(PuertoStub(), configuracion=_config("prod")))
 
@@ -141,3 +151,4 @@ def test_swagger_disponible_en_dev_y_desactivado_en_prod() -> None:
     assert client_dev.get("/openapi.json").status_code == 200
     assert client_prod.get("/docs").status_code == 404
     assert client_prod.get("/openapi.json").status_code == 404
+    assert client_prod.post("/api/v1/ia/prueba", json={"prompt": "Hola"}).status_code == 404

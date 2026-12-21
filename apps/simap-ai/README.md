@@ -22,9 +22,10 @@ Set-Location apps/simap-ai
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
+Copy-Item .env.example .env
 ruff check .
 pytest
-uvicorn simap_ai.infrastructure.main:app --reload --port 8001
+uvicorn simap_ai.infrastructure.main:app --reload --port 8001 --env-file .env
 ```
 
 Con `uv`:
@@ -33,9 +34,46 @@ Con `uv`:
 Set-Location apps/simap-ai
 uv venv
 uv pip install -e ".[dev]"
+Copy-Item .env.example .env
 uv run ruff check .
 uv run pytest
-uv run uvicorn simap_ai.infrastructure.main:app --reload --port 8001
+uv run uvicorn simap_ai.infrastructure.main:app --reload --port 8001 --env-file .env
+```
+
+> Nota: `--env-file .env` es necesario para que `uvicorn` cargue el archivo `.env` local.
+
+## Levantar QVAC en local
+
+`simap-ai` consume la API compatible con OpenAI expuesta por **QVAC** (`/v1/models` y `/v1/chat/completions`).
+
+1. Configura tu `qvac.config.json` declarando el alias del modelo dentro de `serve.models` (ese alias debe coincidir exactamente con `QVAC_LLM_MODEL`):
+
+```json
+{
+  "plugins": ["@qvac/sdk/llamacpp-completion/plugin"],
+  "serve": {
+    "models": {
+      "qwen2.5-3b-instruct": {
+        "model": "QWEN2_5_3B_INSTRUCT_Q4_0",
+        "default": true,
+        "preload": true
+      }
+    }
+  }
+}
+```
+
+2. Arranca el servidor HTTP compatible con OpenAI de QVAC (por defecto escucha en el puerto `11434`):
+
+```powershell
+qvac-sdk serve --openai
+# o en versiones anteriores del CLI: qvac serve openai
+```
+
+3. Verifica que el modelo responde y que `QVAC_BASE_URL` apunta al puerto activo (si tu instalación de QVAC usa `11435`, ajústalo en `.env`):
+
+```powershell
+Invoke-RestMethod http://localhost:11434/v1/models
 ```
 
 ## Variables de entorno
@@ -44,11 +82,11 @@ Usa [`.env.example`](.env.example) como referencia. Ningún secreto se versiona 
 
 | Variable | Valor por defecto | Descripción |
 | --- | --- | --- |
-| `SIMAP_AI_ENV` | `dev` | `dev` habilita `/docs` y `/openapi.json`; `prod` los desactiva. |
+| `SIMAP_AI_ENV` | `dev` | Valores permitidos: `dev` o `prod` (otros fallan al arrancar). `dev` habilita `/docs`, `/openapi.json` y `/api/v1/ia/prueba`; `prod` los desactiva. |
 | `SIMAP_AI_PORT` | `8001` | Puerto HTTP expuesto por el servicio (en Docker Compose). |
-| `QVAC_BASE_URL` | `http://localhost:11435/v1` | URL base del servidor QVAC compatible con OpenAI. |
+| `QVAC_BASE_URL` | `http://localhost:11434/v1` | URL base del servidor QVAC compatible con OpenAI. |
 | `QVAC_API_KEY` | `local-qvac` | Clave opcional enviada en `Authorization: Bearer ...`. |
-| `QVAC_LLM_MODEL` | `qwen2.5-3b-instruct` | Identificador del modelo LLM elegido por configuración. |
+| `QVAC_LLM_MODEL` | `qwen2.5-3b-instruct` | Alias del modelo LLM declarado en `serve.models` de `qvac.config.json`. |
 | `QVAC_TIMEOUT_SECONDS` | `30` | Timeout en segundos para peticiones de inferencia. |
 | `QVAC_HEALTH_TIMEOUT_SECONDS` | `1.5` | Timeout en segundos para comprobar `/models` en `/health`. |
 
@@ -56,13 +94,15 @@ Usa [`.env.example`](.env.example) como referencia. Ningún secreto se versiona 
 
 | Método y ruta | Uso |
 | --- | --- |
+| `GET /live` | Verificación ligera de vida del proceso (usada por el `HEALTHCHECK` de Docker, sin consultar QVAC). |
 | `GET /health` | Salud del servicio, proveedor configurado, modelo activo y conectividad con QVAC (`qvac_reachable`). |
-| `POST /api/v1/ia/prueba` | Ruta de prueba que consulta el modelo cargado en QVAC (acepta `{"prompt": "..."}` opcional). |
+| `POST /api/v1/ia/prueba` | Ruta de prueba que consulta el modelo cargado en QVAC (acepta `{"prompt": "..."}` opcional). **Solo disponible cuando `SIMAP_AI_ENV=dev`.** |
 | `GET /docs` | Swagger UI (solo cuando `SIMAP_AI_ENV=dev`). |
 
 Ejemplo de prueba rápida:
 
 ```powershell
+Invoke-RestMethod http://localhost:8001/live
 Invoke-RestMethod http://localhost:8001/health
 Invoke-RestMethod -Method Post -Uri http://localhost:8001/api/v1/ia/prueba -ContentType "application/json" -Body '{"prompt":"Confirma con OK"}'
 ```
@@ -77,6 +117,6 @@ docker compose up -d --build simap-ai
 docker compose ps
 ```
 
-Dentro de Docker, `QVAC_BASE_URL` apunta por defecto a `http://host.docker.internal:11435/v1` para conectarse al servidor QVAC que corre en tu máquina host.
+Dentro de Docker, `QVAC_BASE_URL` apunta por defecto a `http://host.docker.internal:11434/v1` para conectarse al servidor QVAC que corre en tu máquina host.
 
 Responsable: Mateo (`@tsuhikuriislife-lab`).

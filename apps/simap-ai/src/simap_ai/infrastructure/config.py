@@ -4,11 +4,22 @@ import os
 from dataclasses import dataclass
 
 ENTORNO_DEFECTO = "dev"
-QVAC_BASE_URL_DEFECTO = "http://localhost:11435/v1"
+ENTORNOS_PERMITIDOS = frozenset({"dev", "prod"})
+QVAC_BASE_URL_DEFECTO = "http://localhost:11434/v1"
 QVAC_API_KEY_DEFECTO = "local-qvac"
 QVAC_LLM_MODEL_DEFECTO = "qwen2.5-3b-instruct"
 QVAC_TIMEOUT_DEFECTO = 30.0
 QVAC_HEALTH_TIMEOUT_DEFECTO = 1.5
+
+
+def _leer_entorno() -> str:
+    entorno = (os.getenv("SIMAP_AI_ENV") or ENTORNO_DEFECTO).strip().lower()
+    if entorno not in ENTORNOS_PERMITIDOS:
+        permitidos = ", ".join(sorted(ENTORNOS_PERMITIDOS))
+        raise ValueError(
+            f"La variable SIMAP_AI_ENV='{entorno}' no es válida. Valores permitidos: {permitidos}."
+        )
+    return entorno
 
 
 def _leer_float_positivo(nombre: str, defecto: float) -> float:
@@ -41,7 +52,7 @@ class ConfiguracionAplicacion:
 
     @classmethod
     def desde_entorno(cls) -> "ConfiguracionAplicacion":
-        entorno = os.getenv("SIMAP_AI_ENV", ENTORNO_DEFECTO).strip() or ENTORNO_DEFECTO
+        entorno = _leer_entorno()
         base_url = (
             os.getenv("QVAC_BASE_URL", QVAC_BASE_URL_DEFECTO).strip() or QVAC_BASE_URL_DEFECTO
         ).rstrip("/")
