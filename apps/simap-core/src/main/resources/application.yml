@@ -18,3 +18,13 @@ management:
     web:
       exposure:
         include: health
+
+simap:
+  mqtt:
+    habilitado: ${SIMAP_MQTT_ENABLED:false}
+    broker-url: ${SIMAP_MQTT_BROKER_URL:tcp://localhost:1883}
+    client-id: ${SIMAP_MQTT_CLIENT_ID:simap-core-mqtt}
+    topico-lecturas: ${SIMAP_MQTT_TOPIC_LECTURAS:simap/maquinas/+/lecturas}
+    qos: ${SIMAP_MQTT_QOS:1}
+    usuario: ${SIMAP_MQTT_USERNAME:}
+    contrasena: ${SIMAP_MQTT_PASSWORD:}

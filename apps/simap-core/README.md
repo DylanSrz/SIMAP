@@ -32,6 +32,12 @@ Comprueba que la salida de `-v` indique Java 21. El ejecutable `java` del PATH p
 | --- | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | `prod` | Usa `dev` para habilitar Swagger y el ejemplo, y `prod` en despliegues. |
 | `SERVER_PORT` | `8080` | Puerto HTTP del servidor embebido. |
+| `SIMAP_MQTT_ENABLED` | `false` | Activa la suscripción MQTT con Spring Integration (`true` al conectar con Mosquitto). |
+| `SIMAP_MQTT_BROKER_URL` | `tcp://localhost:1883` | URL del broker Eclipse Mosquitto. |
+| `SIMAP_MQTT_CLIENT_ID` | `simap-core-mqtt` | Identificador del cliente MQTT (sesión persistente para QoS 1). |
+| `SIMAP_MQTT_TOPIC_LECTURAS` | `simap/maquinas/+/lecturas` | Tópico de suscripción de lecturas de sensores. |
+| `SIMAP_MQTT_QOS` | `1` | Nivel QoS de la suscripción MQTT. |
+| `SIMAP_MQTT_USERNAME` / `SIMAP_MQTT_PASSWORD` | *(vacío)* | Credenciales opcionales para brokers con autenticación (AWS). |
 
 `application.yml` contiene los valores comunes. Usa [`.env.example`](.env.example) como referencia para configurar las variables del proceso. Si creas un `.env` local, mantenlo ignorado por Git y exporta su contenido al proceso antes de arrancar. Spring Boot lee las variables del entorno. Cuando una integración requiera secretos, referencia la variable en YAML con `${NOMBRE_VARIABLE}` sin valor de respaldo.
 
@@ -55,6 +61,7 @@ SPRING_PROFILES_ACTIVE=prod SERVER_PORT=8081 "$JAVA_HOME/bin/java" -jar target/s
 | [Swagger UI](http://localhost:8080/swagger-ui) | 302 a `/swagger-ui/index.html`, luego 200 | 404 |
 | [OpenAPI](http://localhost:8080/v3/api-docs) | 200 con el contrato generado | 404 |
 | [Consulta de ejemplo](http://localhost:8080/api/v1/referencia/maquinas/MOT-01/requisito-manual) | 200 o 404 según el código | 404 |
+| [Lecturas MQTT recientes (demo)](http://localhost:8080/api/v1/lecturas/recientes) | 200 con las últimas lecturas recibidas en memoria | 404 |
 
 Los enlaces usan el puerto predeterminado. Actuator solo publica `health` y en `prod` omite los detalles internos. Swagger, OpenAPI y el ejemplo se habilitan con `dev` y quedan desactivados si también se activa `prod`. En desarrollo, springdoc sirve los recursos de la interfaz bajo `/swagger-ui/**`.
 
