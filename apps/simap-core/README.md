@@ -4,7 +4,7 @@ Backend de SIMAP con Java 21 y Spring Boot 3.5.16. Un único proyecto Maven cont
 
 ## Ejecutar desde la raíz del repositorio
 
-Instala un **JDK 21** y apunta `JAVA_HOME` a su directorio. La primera ejecución necesita acceso a Maven Central. El Wrapper 3.3.4 descarga Maven 3.9.16 y comprueba el SHA-256 de la distribución. El ejemplo funciona sin base de datos, Docker ni credenciales.
+Instala un **JDK 21** y apunta `JAVA_HOME` a su directorio. La primera ejecución necesita acceso a Maven Central. El Wrapper 3.3.4 descarga Maven 3.9.16 y comprueba el SHA-256 de la distribución. Para ejecutar las pruebas de integración (`verify`) se requiere **Docker** activo (Testcontainers levanta `postgres:16-alpine`), y para arrancar el servicio localmente debes tener PostgreSQL en marcha (por ejemplo con `infra/docker-compose.yml`) y las variables de entorno configuradas.
 
 En PowerShell ejecuta estos comandos.
 
@@ -32,8 +32,23 @@ Comprueba que la salida de `-v` indique Java 21. El ejecutable `java` del PATH p
 | --- | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | `prod` | Usa `dev` para habilitar Swagger y el ejemplo, y `prod` en despliegues. |
 | `SERVER_PORT` | `8080` | Puerto HTTP del servidor embebido. |
+| `SIMAP_DB_URL` | *(obligatoria)* | URL JDBC de PostgreSQL. En Docker Compose desde el host: `jdbc:postgresql://localhost:5432/simap`; en RDS: `jdbc:postgresql://<endpoint>:5432/simap?sslmode=require`. |
+| `SIMAP_DB_USERNAME` | *(obligatoria)* | Usuario de PostgreSQL. |
+| `SIMAP_DB_PASSWORD` | *(obligatoria)* | Contraseña de PostgreSQL (sin valor de respaldo en YAML). |
+| `SIMAP_ADMIN_NOMBRE` | `Administrador SIMAP` | Nombre completo del usuario administrador semilla (`V2`). |
+| `SIMAP_ADMIN_CORREO` | `admin@simap.local` | Correo del usuario administrador semilla (`V2`). |
+| `SIMAP_ADMIN_PASSWORD` | *(obligatoria)* | Contraseña inicial (mínimo 8 caracteres) del administrador semilla (`V2`), hasheada con bcrypt en PostgreSQL vía `pgcrypto`. |
 
 `application.yml` contiene los valores comunes. Usa [`.env.example`](.env.example) como referencia para configurar las variables del proceso. Si creas un `.env` local, mantenlo ignorado por Git y exporta su contenido al proceso antes de arrancar. Spring Boot lee las variables del entorno. Cuando una integración requiera secretos, referencia la variable en YAML con `${NOMBRE_VARIABLE}` sin valor de respaldo.
+
+## Base de datos y migraciones Flyway
+
+Las migraciones viven en `src/main/resources/db/migration/` y se ejecutan automáticamente al iniciar `simap-core` (tabla de historial `public.flyway_schema_history`, aislada del esquema `notificaciones` que administra `simap-notifications`):
+
+- **`V1__esquema_inicial.sql`:** habilita `pgcrypto` (extensión *trusted* en PostgreSQL 16, compatible con Docker Compose y Amazon RDS sin `SUPERUSER`), crea las 37 tablas del esquema `public` con llaves foráneas, restricciones e índices, y crea el esquema separado `auditoria` con `auditoria.registro_auditoria` protegida como **solo inserciones** (trigger `BEFORE UPDATE OR DELETE OR TRUNCATE` y `REVOKE ... FROM PUBLIC`).
+- **`V2__catalogos_y_roles.sql`:** siembra el rol fijo `ADMINISTRADOR`, las 3 plantillas editables (`SUPERVISOR_MANTENIMIENTO`, `TECNICO_MANTENIMIENTO`, `OPERADOR`), el catálogo fijo de 14 permisos, `rol_permiso`, `tipo_maquina = MOTOR_ELECTRICO`, catálogos del motor, parámetros iniciales del sistema y el usuario administrador semilla con placeholders alimentados por variables de entorno (`SIMAP_ADMIN_*`).
+
+Las mismas migraciones corren sin cambios en **Docker Compose** (`infra/docker-compose.yml`) y en **Amazon RDS PostgreSQL** (basta con configurar `SIMAP_DB_URL` con `?sslmode=require` y las credenciales correspondientes).
 
 En PowerShell puedes probar el JAR generado por `verify` en el puerto 8081.
 
@@ -97,7 +112,7 @@ Usa `com.simap.core.infrastructure` para adaptadores y configuración que apliqu
 
 ## Pruebas y CI
 
-Desde `apps/simap-core` puedes ejecutar `.\mvnw.cmd test` o solo las reglas con `.\mvnw.cmd "-Dtest=ArquitecturaTest" test`. Los tests de dominio y aplicación se ejecutan sin Spring. Las pruebas de perfiles usan MockMvc. ArchUnit comprueba la ubicación de las clases de producción y analiza las dependencias de su bytecode, incluidas las anotaciones presentes en él. Un import sin usar desaparece al compilar.
+Desde `apps/simap-core` puedes ejecutar `.\mvnw.cmd test` o solo las reglas con `.\mvnw.cmd "-Dtest=ArquitecturaTest" test`. Los tests de dominio y aplicación se ejecutan sin Spring ni Docker. Las pruebas de migraciones (`MigracionesFlywayTest`) y de perfiles usan Testcontainers con `postgres:16-alpine` (requieren Docker activo en local; en GitHub Actions `ubuntu-latest` ya incluye Docker). ArchUnit comprueba la ubicación de las clases de producción y analiza las dependencias de su bytecode, incluidas las anotaciones presentes en él. Un import sin usar desaparece al compilar.
 
 Para el job de [CI #22](https://github.com/DylanSrz/SIMAP/issues/22), usa JDK 21, directorio de trabajo `apps/simap-core` y `./mvnw -B -ntp verify` en Linux. Con Maven instalado también funciona `mvn verify`. Surefire deja los informes en `target/surefire-reports/` y Spring Boot empaqueta el JAR ejecutable en `target/`.
 
