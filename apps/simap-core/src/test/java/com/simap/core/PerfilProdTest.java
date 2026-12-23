@@ -32,6 +32,8 @@ class PerfilProdTest extends SoportePostgresTest {
     void noPublicaEjemplosNiDocumentacion() throws Exception {
         mvc.perform(get("/api/v1/referencia/maquinas/MOT-01/requisito-manual"))
                 .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/lecturas/recientes"))
+                .andExpect(status().isNotFound());
         mvc.perform(get("/swagger-ui")).andExpect(status().isNotFound());
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isNotFound());
         mvc.perform(get("/webjars/swagger-ui/index.html")).andExpect(status().isNotFound());
