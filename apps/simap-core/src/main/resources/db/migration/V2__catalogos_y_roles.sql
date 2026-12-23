@@ -108,9 +108,9 @@ INSERT INTO parametro_sistema (clave, valor, tipo_dato, descripcion) VALUES
 -- y la contraseña se almacena exclusivamente como hash bcrypt (pgcrypto).
 DO $seed_admin$
 DECLARE
-    v_admin_nombre   TEXT := trim($p_nombre$${admin_nombre}$p_nombre$);
-    v_admin_correo   TEXT := lower(trim($p_correo$${admin_correo}$p_correo$));
-    v_admin_password TEXT := $p_pwd$${admin_password}$p_pwd$;
+    v_admin_nombre   TEXT := trim($p_nombre$ ${admin_nombre} $p_nombre$);
+    v_admin_correo   TEXT := lower(trim($p_correo$ ${admin_correo} $p_correo$));
+    v_admin_password TEXT := substr($p_pwd$ ${admin_password}$p_pwd$, 2);
     v_rol_admin_id   BIGINT;
 BEGIN
     IF v_admin_nombre = '' THEN
@@ -121,7 +121,7 @@ BEGIN
         RAISE EXCEPTION 'SIMAP_ADMIN_CORREO debe ser un correo válido al ejecutar V2__catalogos_y_roles.sql';
     END IF;
 
-    IF length(trim(v_admin_password)) < 8 THEN
+    IF length(trim(v_admin_password)) < 8 OR v_admin_password = '$' || '{admin_password}' THEN
         RAISE EXCEPTION 'SIMAP_ADMIN_PASSWORD es obligatorio y debe tener al menos 8 caracteres al ejecutar V2__catalogos_y_roles.sql';
     END IF;
 
