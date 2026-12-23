@@ -5,6 +5,7 @@ import com.simap.core.lecturas.application.AlmacenLecturas;
 import com.simap.core.lecturas.application.ConsultarLecturasRecientes;
 import com.simap.core.lecturas.application.ProcesarLecturaMqtt;
 import com.simap.core.lecturas.application.ProcesarLecturaMqttServicio;
+import org.eclipse.paho.client.mqttv3.IMqttAsyncClient;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,8 +16,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.integration.annotation.ServiceActivator;
 import org.springframework.integration.channel.DirectChannel;
 import org.springframework.integration.core.MessageProducer;
-import org.springframework.integration.mqtt.core.DefaultMqttPahoClientFactory;
-import org.springframework.integration.mqtt.core.MqttPahoClientFactory;
+import org.springframework.integration.mqtt.core.ClientManager;
+import org.springframework.integration.mqtt.core.Mqttv3ClientManager;
 import org.springframework.integration.mqtt.inbound.MqttPahoMessageDrivenChannelAdapter;
 import org.springframework.integration.mqtt.support.DefaultPahoMessageConverter;
 import org.springframework.messaging.MessageChannel;
@@ -54,8 +55,13 @@ class MqttLecturasConfiguracion {
     @Bean
     ConsumidorMqttLecturas consumidorMqttLecturas(
             ProcesarLecturaMqtt procesarLecturaMqtt,
-            ObjectMapper objectMapper) {
-        return new ConsumidorMqttLecturas(procesarLecturaMqtt, objectMapper, Clock.systemUTC());
+            ObjectMapper objectMapper,
+            MqttPropiedades propiedades) {
+        return new ConsumidorMqttLecturas(
+                procesarLecturaMqtt,
+                objectMapper,
+                Clock.systemUTC(),
+                propiedades.topicoLecturas());
     }
 
     @Bean
@@ -66,32 +72,30 @@ class MqttLecturasConfiguracion {
 
     @Bean
     @ConditionalOnProperty(prefix = "simap.mqtt", name = "habilitado", havingValue = "true")
-    MqttPahoClientFactory mqttPahoClientFactory(MqttPropiedades propiedades) {
+    ClientManager<IMqttAsyncClient, MqttConnectOptions> mqttClientManager(MqttPropiedades propiedades) {
         var opciones = new MqttConnectOptions();
         opciones.setServerURIs(new String[]{propiedades.brokerUrl()});
+        opciones.setAutomaticReconnect(true);
         opciones.setCleanSession(false);
         opciones.setConnectionTimeout(10);
-        opciones.setKeepAliveInterval(60);
+        opciones.setKeepAliveInterval(30);
         if (propiedades.usuario() != null && !propiedades.usuario().isBlank()) {
             opciones.setUserName(propiedades.usuario());
             if (propiedades.contrasena() != null) {
                 opciones.setPassword(propiedades.contrasena().toCharArray());
             }
         }
-        var fabrica = new DefaultMqttPahoClientFactory();
-        fabrica.setConnectionOptions(opciones);
-        return fabrica;
+        return new Mqttv3ClientManager(opciones, propiedades.clientId());
     }
 
     @Bean
     @ConditionalOnProperty(prefix = "simap.mqtt", name = "habilitado", havingValue = "true")
     MessageProducer adaptadorMqttLecturas(
             MqttPropiedades propiedades,
-            MqttPahoClientFactory fabrica,
+            ClientManager<IMqttAsyncClient, MqttConnectOptions> clientManager,
             MessageChannel mqttLecturasEntradaChannel) {
         var adaptador = new MqttPahoMessageDrivenChannelAdapter(
-                propiedades.clientId(),
-                fabrica,
+                clientManager,
                 propiedades.topicoLecturas());
         adaptador.setCompletionTimeout(5000);
         adaptador.setConverter(new DefaultPahoMessageConverter());

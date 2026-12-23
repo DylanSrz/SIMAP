@@ -171,13 +171,13 @@ void leerYPublicarLectura() {
       sizeof(payload),
       "{\"deviceId\":\"%s\",\"codigoMotor\":\"%s\",\"temperaturaC\":%s,"
       "\"humedadRelativaPct\":%s,\"timestamp\":%s,\"origen\":\"ESP32\","
-      "\"extra\":{\"sensor\":\"DHT22\",\"rssi\":%ld}}",
+      "\"extra\":{\"sensor\":\"DHT22\",\"rssi\":%d}}",
       SIMAP_DEVICE_ID,
       SIMAP_CODIGO_MOTOR,
       tempJson,
       humJson,
       timestampJson,
-      WiFi.RSSI());
+      static_cast<int>(WiFi.RSSI()));
 
   if (longitud <= 0 || longitud >= static_cast<int>(sizeof(payload))) {
     Serial.println("ERROR: el payload JSON excedió el búfer configurado.");

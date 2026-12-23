@@ -12,6 +12,7 @@ import org.springframework.messaging.Message;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Locale;
 import java.util.Optional;
@@ -19,17 +20,24 @@ import java.util.regex.Pattern;
 
 class ConsumidorMqttLecturas {
 
+    static final String TOPICO_POR_DEFECTO = "simap/maquinas/+/lecturas";
+
     private static final Logger LOG = LoggerFactory.getLogger(ConsumidorMqttLecturas.class);
-    private static final Pattern PATRON_TOPICO_LECTURAS = Pattern.compile("^simap/maquinas/([^/]+)/lecturas$");
 
     private final ProcesarLecturaMqtt procesarLectura;
     private final ObjectMapper objectMapper;
     private final Clock reloj;
+    private final Pattern patronTopico;
 
-    ConsumidorMqttLecturas(ProcesarLecturaMqtt procesarLectura, ObjectMapper objectMapper, Clock reloj) {
+    ConsumidorMqttLecturas(
+            ProcesarLecturaMqtt procesarLectura,
+            ObjectMapper objectMapper,
+            Clock reloj,
+            String topicoConfigurado) {
         this.procesarLectura = procesarLectura;
         this.objectMapper = objectMapper;
         this.reloj = reloj;
+        this.patronTopico = compilarPatronTopico(topicoConfigurado);
     }
 
     void consumir(Message<?> mensaje) {
@@ -74,12 +82,39 @@ class ConsumidorMqttLecturas {
         }
     }
 
-    static Optional<String> extraerCodigoMotor(String topico) {
+    Optional<String> extraerCodigoMotor(String topico) {
         if (topico == null || topico.isBlank()) {
             return Optional.empty();
         }
-        var matcher = PATRON_TOPICO_LECTURAS.matcher(topico);
+        var matcher = patronTopico.matcher(topico);
         return matcher.matches() ? Optional.of(matcher.group(1)) : Optional.empty();
+    }
+
+    static Pattern compilarPatronTopico(String topicoConfigurado) {
+        if (topicoConfigurado == null || topicoConfigurado.isBlank()) {
+            throw new IllegalArgumentException("Se requiere configurar el tópico MQTT de lecturas");
+        }
+        String[] segmentos = topicoConfigurado.split("/", -1);
+        var regex = new StringBuilder("^");
+        int comodines = 0;
+        for (int i = 0; i < segmentos.length; i++) {
+            if (i > 0) {
+                regex.append('/');
+            }
+            if ("+".equals(segmentos[i])) {
+                comodines++;
+                regex.append("([^/]+)");
+            } else {
+                regex.append(Pattern.quote(segmentos[i]));
+            }
+        }
+        if (comodines != 1) {
+            throw new IllegalArgumentException(
+                    "El tópico MQTT de lecturas debe contener exactamente un comodín '+' para el código del motor: "
+                            + topicoConfigurado);
+        }
+        regex.append('$');
+        return Pattern.compile(regex.toString());
     }
 
     private static LecturaSensor construirLectura(PayloadLecturaMqtt payload, Instant recibidoEn) {
@@ -88,7 +123,7 @@ class ConsumidorMqttLecturas {
         }
         Instant registradoEn = (payload.timestamp() == null || payload.timestamp().isBlank())
                 ? recibidoEn
-                : Instant.parse(payload.timestamp());
+                : OffsetDateTime.parse(payload.timestamp()).toInstant();
         OrigenLectura origen = parsearOrigen(payload.origen());
 
         return new LecturaSensor(
