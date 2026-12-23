@@ -16,7 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
-class PerfilDevTest {
+class PerfilDevTest extends SoportePostgresTest {
 
     private static final String CONSULTA = "/api/v1/referencia/maquinas/{codigo}/requisito-manual";
 

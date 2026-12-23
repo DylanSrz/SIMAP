@@ -6,6 +6,23 @@ spring:
   web:
     resources:
       add-mappings: false
+  datasource:
+    url: ${SIMAP_DB_URL}
+    username: ${SIMAP_DB_USERNAME}
+    password: ${SIMAP_DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    default-schema: public
+    table: flyway_schema_history
+    validate-on-migrate: true
+    baseline-on-migrate: false
+    out-of-order: false
+    placeholders:
+      admin_nombre: ${SIMAP_ADMIN_NOMBRE:Administrador SIMAP}
+      admin_correo: ${SIMAP_ADMIN_CORREO:admin@simap.local}
+      admin_password: ${SIMAP_ADMIN_PASSWORD}
 
 springdoc:
   api-docs:
