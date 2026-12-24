@@ -1,3 +1,58 @@
-/* You can add global styles to this file, and also import other style files */
-
 @import 'tailwindcss';
+
+/*
+ * Tokens de la identidad visual (apps/web/README.md).
+ * Se borra la paleta de Tailwind para que solo existan los colores de la marca.
+ * Los tonos suaves se obtienen con opacidad: bg-primario/10, border-neutro/30.
+ */
+@theme {
+  --color-*: initial;
+
+  --color-blanco: #ffffff;
+  --color-primario: #2e5af7;
+  --color-primario-oscuro: #203da8;
+  --color-noche: #0b1a5c;
+  --color-carbon: #0b0f14;
+  --color-exito: #16a34a;
+  --color-advertencia: #ffa600;
+  --color-alerta: #dc2626;
+  --color-info: #2563eb;
+  --color-neutro: #64748b;
+}
+
+@layer base {
+  body {
+    @apply bg-blanco text-carbon antialiased;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primario);
+    outline-offset: 2px;
+  }
+
+  /* El anillo azul no se distingue sobre el azul noche del menú. */
+  .bg-noche :focus-visible {
+    outline-color: var(--color-blanco);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer base {
+  /* Con un modal abierto, la página de atrás no se desplaza. */
+  html:has(dialog:modal) {
+    overflow: hidden;
+  }
+}
