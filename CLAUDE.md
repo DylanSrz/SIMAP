@@ -20,6 +20,7 @@ Flujo que debe funcionar de punta a punta en la demo:
 - Repositorio con estructura, documentación, plantillas y ADRs 0001 a 0006. Todavía no hay código de aplicación.
 - Sprint 1 empezó el 14 de diciembre de 2026. Las épicas, historias e issues se cargan en el tablero el 16 de diciembre.
 - Identidad visual lista (Figma, sección "Identidad visual y diseño de interfaz (UI)").
+- CI en GitHub Actions (`.github/workflows/ci.yml`): verifica solo los servicios que cambian y exige el check `ci-ok` para fusionar. El repositorio usa hashes SHA-256, así que no se usa `actions/checkout`. Contrato por stack en `CONTRIBUTING.md`.
 
 ## Equipo
 

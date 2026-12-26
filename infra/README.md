@@ -4,7 +4,7 @@ Infraestructura de SIMAP: entorno local con Docker Compose y despliegue en AWS (
 
 ## Entorno local
 
-Un solo comando levanta PostgreSQL, RabbitMQ y Mosquitto, igual en todas las máquinas.
+Un solo comando levanta PostgreSQL, RabbitMQ, Mosquitto y `simap-ai`, igual en todas las máquinas.
 
 ### Requisitos
 
@@ -27,8 +27,9 @@ docker compose ps      # espera a que todos digan (healthy)
 | RabbitMQ (AMQP) | `localhost:5672` | `rabbitmq:5672` | Bus de eventos `simap.events` |
 | RabbitMQ (consola) | http://localhost:15672 | — | Ver colas y mensajes |
 | Mosquitto (MQTT) | `localhost:1883` | `mosquitto:1883` | Lecturas de sensores |
+| Servicio de IA (`simap-ai`) | `localhost:8001` | `simap-ai:8001` | Inferencia IA sobre QVAC (`/health`, `/docs`) |
 
-Los puertos de tu máquina se cambian en `.env` (`POSTGRES_PORT`, `RABBITMQ_PORT`, `RABBITMQ_MANAGEMENT_PORT`, `MQTT_PORT`). Los usuarios y claves también están en `.env`.
+Los puertos de tu máquina se cambian en `.env` (`POSTGRES_PORT`, `RABBITMQ_PORT`, `RABBITMQ_MANAGEMENT_PORT`, `MQTT_PORT`, `SIMAP_AI_PORT`). Los usuarios y claves también están en `.env`.
 
 Dentro de la red de Compose cada servicio se llama por su nombre: un contenedor que use `localhost` se está buscando a sí mismo.
 
