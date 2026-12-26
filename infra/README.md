@@ -84,6 +84,24 @@ Puntos a resolver en el Sprint 1:
 
 - La API debe responder por HTTPS (por ejemplo, Caddy con Let's Encrypt o un balanceador con ACM): el navegador bloquea llamadas HTTP desde la página de Amplify, que es HTTPS.
 - QVAC y Langfuse necesitan más CPU y RAM que el resto; hay que medirlos y elegir el tamaño de la instancia antes de desplegarlos.
-- La cuenta de AWS usa el correo del proyecto. Las credenciales nunca van en el repositorio ni en Slack.
+
+### Cuenta de AWS
+
+| Tema | Decisión |
+| --- | --- |
+| Tipo de cuenta | "Nueva experiencia de AWS", plan gratuito: 100 USD de créditos, vence en junio de 2027 |
+| Correo | El correo del proyecto |
+| Región | `us-east-2` (Ohio) para todos los recursos. El Agent Toolkit usa `us-east-1` solo porque su servicio existe únicamente ahí |
+| Acceso del equipo | Cada integrante entra con su propia identidad, invitada por correo al proyecto, con MFA activo. En esta modalidad AWS bloquea los grupos IAM y el acceso a consola de usuarios IAM, por eso no hay permisos mínimos por persona (ajuste del criterio pendiente de aprobación del PO en #23) |
+| Presupuesto | `simap-creditos-mensual`: 50 USD al mes medidos sin restar créditos. Avisa al correo del proyecto al 50 % y al 80 % del gasto real, y al 100 % del pronóstico |
+| Credenciales | Nunca en el repositorio ni en Slack. La CLI usa `aws login` (credenciales temporales), nunca claves de acceso fijas |
+
+Acceso por CLI:
+
+```bash
+aws configure set region us-east-2 --profile simap
+aws login --region us-east-2 --profile simap
+aws sts get-caller-identity --profile simap
+```
 
 Responsable: Dylan.
