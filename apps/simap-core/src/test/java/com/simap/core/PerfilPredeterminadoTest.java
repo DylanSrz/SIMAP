@@ -14,7 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = "spring.profiles.active=")
 @AutoConfigureMockMvc
-class PerfilPredeterminadoTest {
+class PerfilPredeterminadoTest extends SoportePostgresTest {
 
     @Autowired
     private MockMvc mvc;

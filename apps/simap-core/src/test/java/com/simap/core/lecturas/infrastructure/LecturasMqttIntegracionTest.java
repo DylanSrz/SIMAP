@@ -1,5 +1,6 @@
 package com.simap.core.lecturas.infrastructure;
 
+import com.simap.core.SoportePostgresTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -20,7 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
 @DirtiesContext
-class LecturasMqttIntegracionTest {
+class LecturasMqttIntegracionTest extends SoportePostgresTest {
 
     @Autowired
     @Qualifier(MqttLecturasConfiguracion.CANAL_LECTURAS_ENTRADA)
