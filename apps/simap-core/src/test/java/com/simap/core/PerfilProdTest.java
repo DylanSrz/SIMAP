@@ -14,7 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
-class PerfilProdTest {
+class PerfilProdTest extends SoportePostgresTest {
 
     @Autowired
     private MockMvc mvc;
@@ -31,6 +31,8 @@ class PerfilProdTest {
     @Test
     void noPublicaEjemplosNiDocumentacion() throws Exception {
         mvc.perform(get("/api/v1/referencia/maquinas/MOT-01/requisito-manual"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/lecturas/recientes"))
                 .andExpect(status().isNotFound());
         mvc.perform(get("/swagger-ui")).andExpect(status().isNotFound());
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isNotFound());

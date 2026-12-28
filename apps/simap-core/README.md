@@ -4,7 +4,7 @@ Backend de SIMAP con Java 21 y Spring Boot 3.5.16. Un único proyecto Maven cont
 
 ## Ejecutar desde la raíz del repositorio
 
-Instala un **JDK 21** y apunta `JAVA_HOME` a su directorio. La primera ejecución necesita acceso a Maven Central. El Wrapper 3.3.4 descarga Maven 3.9.16 y comprueba el SHA-256 de la distribución. El ejemplo funciona sin base de datos, Docker ni credenciales.
+Instala un **JDK 21** y apunta `JAVA_HOME` a su directorio. La primera ejecución necesita acceso a Maven Central. El Wrapper 3.3.4 descarga Maven 3.9.16 y comprueba el SHA-256 de la distribución. Para ejecutar las pruebas de integración (`verify`) se requiere **Docker** activo (Testcontainers levanta `postgres:16-alpine`), y para arrancar el servicio localmente debes tener PostgreSQL en marcha (por ejemplo con `infra/docker-compose.yml`) y las variables de entorno configuradas.
 
 En PowerShell ejecuta estos comandos.
 
@@ -32,8 +32,26 @@ Comprueba que la salida de `-v` indique Java 21. El ejecutable `java` del PATH p
 | --- | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | `prod` | Usa `dev` para habilitar Swagger y el ejemplo, y `prod` en despliegues. |
 | `SERVER_PORT` | `8080` | Puerto HTTP del servidor embebido. |
+| `SIMAP_DB_URL` | *(obligatoria)* | URL JDBC de PostgreSQL. En Docker Compose desde el host: `jdbc:postgresql://localhost:5432/simap`; en RDS: `jdbc:postgresql://<endpoint>:5432/simap?sslmode=require`. |
+| `SIMAP_DB_USERNAME` | *(obligatoria)* | Usuario de PostgreSQL. |
+| `SIMAP_DB_PASSWORD` | *(obligatoria)* | Contraseña de PostgreSQL (sin valor de respaldo en YAML). |
+| `SIMAP_MQTT_ENABLED` | `false` | Activa la suscripción MQTT con Spring Integration (`true` al conectar con Mosquitto). |
+| `SIMAP_MQTT_BROKER_URL` | `tcp://localhost:1883` | URL del broker Eclipse Mosquitto. |
+| `SIMAP_MQTT_CLIENT_ID` | `simap-core-mqtt` | Identificador del cliente MQTT (sesión persistente para QoS 1). |
+| `SIMAP_MQTT_TOPIC_LECTURAS` | `simap/maquinas/+/lecturas` | Tópico de suscripción de lecturas de sensores. |
+| `SIMAP_MQTT_QOS` | `1` | Nivel QoS de la suscripción MQTT. |
+| `SIMAP_MQTT_USERNAME` / `SIMAP_MQTT_PASSWORD` | *(vacío)* | Credenciales opcionales para brokers con autenticación (AWS). |
 
 `application.yml` contiene los valores comunes. Usa [`.env.example`](.env.example) como referencia para configurar las variables del proceso. Si creas un `.env` local, mantenlo ignorado por Git y exporta su contenido al proceso antes de arrancar. Spring Boot lee las variables del entorno. Cuando una integración requiera secretos, referencia la variable en YAML con `${NOMBRE_VARIABLE}` sin valor de respaldo.
+
+## Base de datos y migraciones Flyway
+
+Las migraciones viven en `src/main/resources/db/migration/` y se ejecutan automáticamente al iniciar `simap-core` (tabla de historial `public.flyway_schema_history`, aislada del esquema `notificaciones` que administra `simap-notifications`):
+
+- **`V1__esquema_inicial.sql`:** habilita `pgcrypto` (extensión *trusted* en PostgreSQL 16, compatible con Docker Compose y Amazon RDS sin `SUPERUSER`), crea las 37 tablas del esquema `public` con llaves foráneas, restricciones e índices, y crea el esquema separado `auditoria` con `auditoria.registro_auditoria` protegida como **solo inserciones** (trigger `BEFORE UPDATE OR DELETE OR TRUNCATE` y `REVOKE ... FROM PUBLIC`).
+- **`V2__catalogos_y_roles.sql`:** siembra el rol fijo `ADMINISTRADOR`, las 3 plantillas editables (`SUPERVISOR_MANTENIMIENTO`, `TECNICO_MANTENIMIENTO`, `OPERADOR`), el catálogo fijo de 14 permisos, `rol_permiso`, `tipo_maquina = MOTOR_ELECTRICO`, catálogos del motor y parámetros iniciales del sistema (el usuario administrador semilla se crea al iniciar `simap-core`, no en la migración SQL).
+
+Las mismas migraciones corren sin cambios en **Docker Compose** (`infra/docker-compose.yml`) y en **Amazon RDS PostgreSQL** (basta con configurar `SIMAP_DB_URL` con `?sslmode=require` y las credenciales correspondientes).
 
 En PowerShell puedes probar el JAR generado por `verify` en el puerto 8081.
 
@@ -55,6 +73,7 @@ SPRING_PROFILES_ACTIVE=prod SERVER_PORT=8081 "$JAVA_HOME/bin/java" -jar target/s
 | [Swagger UI](http://localhost:8080/swagger-ui) | 302 a `/swagger-ui/index.html`, luego 200 | 404 |
 | [OpenAPI](http://localhost:8080/v3/api-docs) | 200 con el contrato generado | 404 |
 | [Consulta de ejemplo](http://localhost:8080/api/v1/referencia/maquinas/MOT-01/requisito-manual) | 200 o 404 según el código | 404 |
+| [Lecturas MQTT recientes (demo)](http://localhost:8080/api/v1/lecturas/recientes) | 200 con las últimas lecturas recibidas en memoria | 404 |
 
 Los enlaces usan el puerto predeterminado. Actuator solo publica `health` y en `prod` omite los detalles internos. Swagger, OpenAPI y el ejemplo se habilitan con `dev` y quedan desactivados si también se activa `prod`. En desarrollo, springdoc sirve los recursos de la interfaz bajo `/swagger-ui/**`.
 
@@ -97,7 +116,7 @@ Usa `com.simap.core.infrastructure` para adaptadores y configuración que apliqu
 
 ## Pruebas y CI
 
-Desde `apps/simap-core` puedes ejecutar `.\mvnw.cmd test` o solo las reglas con `.\mvnw.cmd "-Dtest=ArquitecturaTest" test`. Los tests de dominio y aplicación se ejecutan sin Spring. Las pruebas de perfiles usan MockMvc. ArchUnit comprueba la ubicación de las clases de producción y analiza las dependencias de su bytecode, incluidas las anotaciones presentes en él. Un import sin usar desaparece al compilar.
+Desde `apps/simap-core` puedes ejecutar `.\mvnw.cmd test` o solo las reglas con `.\mvnw.cmd "-Dtest=ArquitecturaTest" test`. Los tests de dominio y aplicación se ejecutan sin Spring ni Docker. Las pruebas de migraciones (`MigracionesFlywayTest`) y de perfiles usan Testcontainers con `postgres:16-alpine` (requieren Docker activo en local; en GitHub Actions `ubuntu-latest` ya incluye Docker). ArchUnit comprueba la ubicación de las clases de producción y analiza las dependencias de su bytecode, incluidas las anotaciones presentes en él. Un import sin usar desaparece al compilar.
 
 Para el job de [CI #22](https://github.com/DylanSrz/SIMAP/issues/22), usa JDK 21, directorio de trabajo `apps/simap-core` y `./mvnw -B -ntp verify` en Linux. Con Maven instalado también funciona `mvn verify`. Surefire deja los informes en `target/surefire-reports/` y Spring Boot empaqueta el JAR ejecutable en `target/`.
 
