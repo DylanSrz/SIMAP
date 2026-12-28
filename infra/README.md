@@ -93,7 +93,7 @@ Puntos a resolver en el Sprint 1:
 | Tipo de cuenta | "Nueva experiencia de AWS", plan gratuito: 100 USD de créditos, vence en junio de 2027 |
 | Correo | El correo del proyecto |
 | Región | `us-east-2` (Ohio) para todos los recursos. El Agent Toolkit usa `us-east-1` solo porque su servicio existe únicamente ahí |
-| Acceso del equipo | Cada integrante entra con su propia identidad, invitada por correo al proyecto, con MFA activo. En esta modalidad AWS bloquea los grupos IAM y el acceso a consola de usuarios IAM, por eso no hay permisos mínimos por persona (ajuste del criterio pendiente de aprobación del PO en #23) |
+| Acceso del equipo | Cada integrante entra con su propia identidad, invitada por correo al proyecto, con MFA activo. En esta modalidad AWS bloquea los grupos IAM y el acceso a consola de usuarios IAM, por eso no hay permisos mínimos por persona (ajuste del criterio de #23 aprobado por el PO en la revisión del PR #101) |
 | Presupuesto | `simap-creditos-mensual`: 50 USD al mes medidos sin restar créditos. Avisa al correo del proyecto al 50 % y al 80 % del gasto real, y al 100 % del pronóstico |
 | Credenciales | Nunca en el repositorio ni en Slack. La CLI usa `aws login` (credenciales temporales), nunca claves de acceso fijas |
 
