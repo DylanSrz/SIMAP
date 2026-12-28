@@ -1,10 +1,14 @@
 package com.simap.core.lecturas.infrastructure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.simap.core.lecturas.application.AlmacenLecturas;
+import com.simap.core.lecturas.application.ConfigurarUmbralesMotor;
+import com.simap.core.lecturas.application.ConfigurarUmbralesMotorServicio;
 import com.simap.core.lecturas.application.ConsultarLecturasRecientes;
 import com.simap.core.lecturas.application.ProcesarLecturaMqtt;
 import com.simap.core.lecturas.application.ProcesarLecturaMqttServicio;
+import com.simap.core.lecturas.application.RepositorioDispositivosIot;
+import com.simap.core.lecturas.application.RepositorioLecturas;
+import com.simap.core.lecturas.application.RepositorioMaquinasLectura;
 import org.eclipse.paho.client.mqttv3.IMqttAsyncClient;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.slf4j.Logger;
@@ -20,6 +24,7 @@ import org.springframework.integration.mqtt.core.ClientManager;
 import org.springframework.integration.mqtt.core.Mqttv3ClientManager;
 import org.springframework.integration.mqtt.inbound.MqttPahoMessageDrivenChannelAdapter;
 import org.springframework.integration.mqtt.support.DefaultPahoMessageConverter;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
 
@@ -30,21 +35,44 @@ import java.time.Clock;
 class MqttLecturasConfiguracion {
 
     static final String CANAL_LECTURAS_ENTRADA = "mqttLecturasEntradaChannel";
+    static final int LIMITE_LECTURAS_RECIENTES = 200;
+
     private static final Logger LOG = LoggerFactory.getLogger(MqttLecturasConfiguracion.class);
 
     @Bean
-    AlmacenLecturas almacenLecturas() {
-        return new AlmacenLecturasEnMemoria();
+    RepositorioMaquinasLectura repositorioMaquinasLectura(JdbcTemplate jdbc) {
+        return new RepositorioMaquinasLecturaJdbc(jdbc);
     }
 
     @Bean
-    ProcesarLecturaMqtt procesarLecturaMqtt(AlmacenLecturas almacen) {
-        return new ProcesarLecturaMqttServicio(almacen);
+    RepositorioDispositivosIot repositorioDispositivosIot(JdbcTemplate jdbc) {
+        return new RepositorioDispositivosIotJdbc(jdbc);
     }
 
     @Bean
-    ConsultarLecturasRecientes consultarLecturasRecientes(AlmacenLecturas almacen) {
-        return almacen::listarRecientes;
+    RepositorioLecturas repositorioLecturas(JdbcTemplate jdbc, ObjectMapper objectMapper) {
+        return new RepositorioLecturasJdbc(jdbc, objectMapper);
+    }
+
+    @Bean
+    ProcesarLecturaMqtt procesarLecturaMqtt(
+            RepositorioMaquinasLectura repositorioMaquinas,
+            RepositorioDispositivosIot repositorioDispositivos,
+            RepositorioLecturas repositorioLecturas) {
+        return new ProcesarLecturaMqttServicio(
+                repositorioMaquinas,
+                repositorioDispositivos,
+                repositorioLecturas);
+    }
+
+    @Bean
+    ConfigurarUmbralesMotor configurarUmbralesMotor(RepositorioMaquinasLectura repositorioMaquinas) {
+        return new ConfigurarUmbralesMotorServicio(repositorioMaquinas);
+    }
+
+    @Bean
+    ConsultarLecturasRecientes consultarLecturasRecientes(RepositorioLecturas repositorioLecturas) {
+        return () -> repositorioLecturas.listarRecientes(LIMITE_LECTURAS_RECIENTES);
     }
 
     @Bean(name = CANAL_LECTURAS_ENTRADA)

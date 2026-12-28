@@ -66,19 +66,44 @@ class ConsumidorMqttLecturas {
             return;
         }
 
-        var resultado = procesarLectura.procesar(codigoEnTopico.get(), lectura);
+        ProcesarLecturaMqtt.Resultado resultado;
+        try {
+            resultado = procesarLectura.procesar(codigoEnTopico.get(), lectura);
+        } catch (RuntimeException ex) {
+            LOG.error("Error inesperado al procesar lectura MQTT en [{}]", topico, ex);
+            return;
+        }
+
         switch (resultado.estado()) {
-            case ACEPTADA -> LOG.info(
-                    "Lectura MQTT recibida [topico={}, deviceId={}, codigoMotor={}, tempC={}, humPct={}, origen={}, registradoEn={}]",
-                    topico,
-                    lectura.deviceId(),
-                    lectura.codigoMotor(),
-                    lectura.temperaturaC(),
-                    lectura.humedadRelativaPct(),
-                    lectura.origen(),
-                    lectura.registradoEn());
+            case ACEPTADA -> {
+                if (resultado.fueraDeRango()) {
+                    LOG.warn(
+                            "Lectura MQTT fuera de rango guardada [topico={}, deviceId={}, codigoMotor={}, tempC={}, humPct={}, origen={}, registradoEn={}]",
+                            topico,
+                            lectura.deviceId(),
+                            lectura.codigoMotor(),
+                            lectura.temperaturaC(),
+                            lectura.humedadRelativaPct(),
+                            lectura.origen(),
+                            lectura.registradoEn());
+                } else {
+                    LOG.info(
+                            "Lectura MQTT guardada [topico={}, deviceId={}, codigoMotor={}, tempC={}, humPct={}, origen={}, registradoEn={}]",
+                            topico,
+                            lectura.deviceId(),
+                            lectura.codigoMotor(),
+                            lectura.temperaturaC(),
+                            lectura.humedadRelativaPct(),
+                            lectura.origen(),
+                            lectura.registradoEn());
+                }
+            }
             case DUPLICADA -> LOG.info("Lectura MQTT duplicada ignorada en [{}]: {}", topico, resultado.detalle());
-            case RECHAZADA_TOPICO_INCONSISTENTE -> LOG.warn("Lectura MQTT rechazada en [{}]: {}", topico, resultado.detalle());
+            case RECHAZADA_TOPICO_INCONSISTENTE,
+                    RECHAZADA_MAQUINA_DESCONOCIDA,
+                    RECHAZADA_DISPOSITIVO_INCONSISTENTE,
+                    RECHAZADA_DISPOSITIVO_INACTIVO ->
+                    LOG.warn("Lectura MQTT descartada en [{}]: {}", topico, resultado.detalle());
         }
     }
 
