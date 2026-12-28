@@ -2,7 +2,9 @@ package com.simap.core.mantenimientos.domain;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class OrdenMantenimiento {
 
@@ -40,30 +42,55 @@ public class OrdenMantenimiento {
             Long componenteId,
             TipoOrden tipo,
             PrioridadOrden prioridad,
+            EstadoOrden estado,
             boolean generadaAutomaticamente,
             String titulo,
             String descripcion,
             Instant fechaProgramada,
+            Instant fechaInicioReal,
+            Instant fechaFinReal,
+            Integer tiempoRealMinutos,
             Long creadoPor,
+            Long supervisorId,
+            Long tecnicoAsignadoId,
+            Long causaFallaId,
+            String causaFallaDetalle,
+            boolean sinRepuestos,
+            boolean sinServiciosExternos,
+            String observacionesCierre,
+            String motivoRechazo,
             List<ActividadOrden> actividades,
-            Instant registradoEn) {
+            List<RepuestoOrden> repuestos,
+            List<ServicioExternoOrden> serviciosExternos,
+            List<String> adjuntos,
+            List<CambioEstadoOrden> historial) {
         this.id = id;
         this.maquinaId = maquinaId;
         this.componenteId = componenteId;
         this.tipo = tipo;
         this.prioridad = prioridad;
-        this.estado = EstadoOrden.PROGRAMADA;
+        this.estado = estado;
         this.generadaAutomaticamente = generadaAutomaticamente;
         this.titulo = titulo.trim();
         this.descripcion = descripcion.trim();
         this.fechaProgramada = fechaProgramada;
+        this.fechaInicioReal = fechaInicioReal;
+        this.fechaFinReal = fechaFinReal;
+        this.tiempoRealMinutos = tiempoRealMinutos;
         this.creadoPor = creadoPor;
+        this.supervisorId = supervisorId;
+        this.tecnicoAsignadoId = tecnicoAsignadoId;
+        this.causaFallaId = causaFallaId;
+        this.causaFallaDetalle = normalizarTextoOpcional(causaFallaDetalle);
+        this.sinRepuestos = sinRepuestos;
+        this.sinServiciosExternos = sinServiciosExternos;
+        this.observacionesCierre = normalizarTextoOpcional(observacionesCierre);
+        this.motivoRechazo = normalizarTextoOpcional(motivoRechazo);
         this.actividades = new ArrayList<>(actividades);
-        this.repuestos = List.of();
-        this.serviciosExternos = List.of();
-        this.adjuntos = List.of();
-        this.historial = new ArrayList<>();
-        this.historial.add(new CambioEstadoOrden(null, EstadoOrden.PROGRAMADA, creadoPor, null, registradoEn));
+        this.repuestos = List.copyOf(repuestos);
+        this.serviciosExternos = List.copyOf(serviciosExternos);
+        this.adjuntos = List.copyOf(adjuntos);
+        this.historial = new ArrayList<>(historial);
     }
 
     public static OrdenMantenimiento programar(
@@ -86,24 +113,118 @@ public class OrdenMantenimiento {
         requerirTexto(descripcion, "Se requiere la descripción de la orden");
         requerirNoNulo(fechaProgramada, "Se requiere la fecha programada de la orden");
         requerirNoNulo(registradoEn, "Se requiere la fecha de registro de la orden");
-        if (!generadaAutomaticamente && creadoPor == null) {
-            throw new IllegalArgumentException("Se requiere el usuario que crea la orden cuando no es generada automáticamente");
-        }
-        List<ActividadOrden> listaActividades = actividades == null ? List.of() : List.copyOf(actividades);
+        validarCreacionAutomaticaYCreador(tipo, generadaAutomaticamente, creadoPor);
+        List<ActividadOrden> listaActividades = validarYCopiarActividades(actividades);
         return new OrdenMantenimiento(
                 id,
                 maquinaId,
                 componenteId,
                 tipo,
                 prioridad,
+                EstadoOrden.PROGRAMADA,
                 generadaAutomaticamente,
                 titulo,
                 descripcion,
                 fechaProgramada,
+                null,
+                null,
+                null,
                 creadoPor,
+                null,
+                null,
+                null,
+                null,
+                false,
+                false,
+                null,
+                null,
                 listaActividades,
-                registradoEn);
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(new CambioEstadoOrden(null, EstadoOrden.PROGRAMADA, creadoPor, null, registradoEn)));
     }
+
+    public static OrdenMantenimiento reconstruir(DatosReconstruccion datos) {
+        requerirNoNulo(datos, "Se requieren los datos para reconstruir la orden");
+        requerirNoNulo(datos.maquinaId(), "Se requiere el identificador de la máquina");
+        requerirNoNulo(datos.tipo(), "Se requiere el tipo de orden (PREVENTIVA o CORRECTIVA)");
+        requerirNoNulo(datos.prioridad(), "Se requiere la prioridad de la orden");
+        requerirNoNulo(datos.estado(), "Se requiere el estado de la orden");
+        requerirTexto(datos.titulo(), "Se requiere el título de la orden");
+        requerirTexto(datos.descripcion(), "Se requiere la descripción de la orden");
+        requerirNoNulo(datos.fechaProgramada(), "Se requiere la fecha programada de la orden");
+        validarCreacionAutomaticaYCreador(datos.tipo(), datos.generadaAutomaticamente(), datos.creadoPor());
+        if (datos.fechaInicioReal() != null
+                && datos.fechaFinReal() != null
+                && datos.fechaFinReal().isBefore(datos.fechaInicioReal())) {
+            throw new IllegalArgumentException("La fecha de fin real no puede ser anterior a la fecha de inicio real");
+        }
+        List<ActividadOrden> listaActividades = validarYCopiarActividades(datos.actividades());
+        List<RepuestoOrden> listaRepuestos = datos.repuestos() == null ? List.of() : List.copyOf(datos.repuestos());
+        List<ServicioExternoOrden> listaServicios = datos.serviciosExternos() == null
+                ? List.of()
+                : List.copyOf(datos.serviciosExternos());
+        List<String> listaAdjuntos = datos.adjuntos() == null ? List.of() : List.copyOf(datos.adjuntos());
+        List<CambioEstadoOrden> listaHistorial = datos.historial() == null ? List.of() : List.copyOf(datos.historial());
+        return new OrdenMantenimiento(
+                datos.id(),
+                datos.maquinaId(),
+                datos.componenteId(),
+                datos.tipo(),
+                datos.prioridad(),
+                datos.estado(),
+                datos.generadaAutomaticamente(),
+                datos.titulo(),
+                datos.descripcion(),
+                datos.fechaProgramada(),
+                datos.fechaInicioReal(),
+                datos.fechaFinReal(),
+                datos.tiempoRealMinutos(),
+                datos.creadoPor(),
+                datos.supervisorId(),
+                datos.tecnicoAsignadoId(),
+                datos.causaFallaId(),
+                datos.causaFallaDetalle(),
+                datos.sinRepuestos(),
+                datos.sinServiciosExternos(),
+                datos.observacionesCierre(),
+                datos.motivoRechazo(),
+                listaActividades,
+                listaRepuestos,
+                listaServicios,
+                listaAdjuntos,
+                listaHistorial);
+    }
+
+    public record DatosReconstruccion(
+            Long id,
+            Long maquinaId,
+            Long componenteId,
+            TipoOrden tipo,
+            PrioridadOrden prioridad,
+            EstadoOrden estado,
+            boolean generadaAutomaticamente,
+            String titulo,
+            String descripcion,
+            Instant fechaProgramada,
+            Instant fechaInicioReal,
+            Instant fechaFinReal,
+            Integer tiempoRealMinutos,
+            Long creadoPor,
+            Long supervisorId,
+            Long tecnicoAsignadoId,
+            Long causaFallaId,
+            String causaFallaDetalle,
+            boolean sinRepuestos,
+            boolean sinServiciosExternos,
+            String observacionesCierre,
+            String motivoRechazo,
+            List<ActividadOrden> actividades,
+            List<RepuestoOrden> repuestos,
+            List<ServicioExternoOrden> serviciosExternos,
+            List<String> adjuntos,
+            List<CambioEstadoOrden> historial) {}
 
     public void asignar(Long supervisorId, Long tecnicoId, Instant en) {
         exigirTransicionA(EstadoOrden.ASIGNADA);
@@ -125,6 +246,22 @@ public class OrdenMantenimiento {
             this.fechaInicioReal = en;
         }
         registrarCambioEstado(EstadoOrden.EN_EJECUCION, usuarioId, null, en);
+    }
+
+    public void agregarActividad(ActividadOrden actividad) {
+        if (this.estado != EstadoOrden.PROGRAMADA
+                && this.estado != EstadoOrden.ASIGNADA
+                && this.estado != EstadoOrden.EN_EJECUCION) {
+            throw new IllegalStateException(
+                    "Solo se pueden agregar actividades cuando la orden está PROGRAMADA, ASIGNADA o EN_EJECUCION");
+        }
+        requerirNoNulo(actividad, "Se requiere la actividad a agregar");
+        boolean secuenciaDuplicada = this.actividades.stream()
+                .anyMatch(existente -> existente.ordenSecuencia() == actividad.ordenSecuencia());
+        if (secuenciaDuplicada) {
+            throw new IllegalArgumentException("Ya existe una actividad con secuencia " + actividad.ordenSecuencia());
+        }
+        this.actividades.add(actividad);
     }
 
     public void completarActividad(int ordenSecuencia, Instant en) {
@@ -149,24 +286,21 @@ public class OrdenMantenimiento {
         requerirNoNulo(informe, "Se requiere el informe de cierre para finalizar la orden");
         requerirNoNulo(en, "Se requiere la fecha y hora de finalización");
 
-        List<String> incumplimientos = validarCierre(informe);
+        Instant fechaFinEfectiva = informe.fechaFinReal() != null ? informe.fechaFinReal() : en;
+        List<String> incumplimientos = validarCierre(informe, fechaFinEfectiva);
         if (!incumplimientos.isEmpty()) {
             throw new CierreOrdenInvalidoException(incumplimientos);
         }
 
         this.tiempoRealMinutos = informe.tiempoRealMinutos();
-        this.fechaFinReal = informe.fechaFinReal() != null ? informe.fechaFinReal() : en;
+        this.fechaFinReal = fechaFinEfectiva;
         this.causaFallaId = informe.causaFallaId();
-        this.causaFallaDetalle = informe.causaFallaDetalle() == null || informe.causaFallaDetalle().isBlank()
-                ? null
-                : informe.causaFallaDetalle().trim();
+        this.causaFallaDetalle = normalizarTextoOpcional(informe.causaFallaDetalle());
         this.repuestos = List.copyOf(informe.repuestos());
         this.sinRepuestos = informe.sinRepuestos();
         this.serviciosExternos = List.copyOf(informe.serviciosExternos());
         this.sinServiciosExternos = informe.sinServiciosExternos();
-        this.observacionesCierre = informe.observacionesCierre() == null || informe.observacionesCierre().isBlank()
-                ? null
-                : informe.observacionesCierre().trim();
+        this.observacionesCierre = normalizarTextoOpcional(informe.observacionesCierre());
         this.adjuntos = List.copyOf(informe.adjuntos());
         registrarCambioEstado(EstadoOrden.FINALIZADA, usuarioId, null, en);
     }
@@ -197,10 +331,13 @@ public class OrdenMantenimiento {
     }
 
     public boolean requiereMaquinaEnMantenimiento() {
-        return tipo == TipoOrden.CORRECTIVA && estado == EstadoOrden.EN_EJECUCION;
+        return tipo == TipoOrden.CORRECTIVA
+                && (estado == EstadoOrden.EN_EJECUCION
+                        || estado == EstadoOrden.FINALIZADA
+                        || estado == EstadoOrden.RECHAZADA);
     }
 
-    private List<String> validarCierre(InformeCierre informe) {
+    private List<String> validarCierre(InformeCierre informe, Instant fechaFinEfectiva) {
         List<String> incumplimientos = new ArrayList<>();
 
         if (actividades.isEmpty()) {
@@ -213,7 +350,7 @@ public class OrdenMantenimiento {
             incumplimientos.add("El tiempo real en minutos es obligatorio y debe ser mayor que cero");
         }
 
-        if (informe.fechaFinReal() != null && fechaInicioReal != null && informe.fechaFinReal().isBefore(fechaInicioReal)) {
+        if (fechaInicioReal != null && fechaFinEfectiva.isBefore(fechaInicioReal)) {
             incumplimientos.add("La fecha de fin real no puede ser anterior a la fecha de inicio real");
         }
 
@@ -250,6 +387,37 @@ public class OrdenMantenimiento {
         EstadoOrden anterior = this.estado;
         this.estado = nuevoEstado;
         this.historial.add(new CambioEstadoOrden(anterior, nuevoEstado, usuarioId, motivo, en));
+    }
+
+    private static void validarCreacionAutomaticaYCreador(
+            TipoOrden tipo, boolean generadaAutomaticamente, Long creadoPor) {
+        if (generadaAutomaticamente && tipo != TipoOrden.PREVENTIVA) {
+            throw new IllegalArgumentException("Solo las órdenes preventivas pueden generarse automáticamente");
+        }
+        if (!generadaAutomaticamente && creadoPor == null) {
+            throw new IllegalArgumentException("Se requiere el usuario que crea la orden cuando no es generada automáticamente");
+        }
+    }
+
+    private static List<ActividadOrden> validarYCopiarActividades(List<ActividadOrden> actividades) {
+        if (actividades == null) {
+            return List.of();
+        }
+        Set<Integer> secuencias = new HashSet<>();
+        List<ActividadOrden> copia = new ArrayList<>(actividades.size());
+        for (ActividadOrden actividad : actividades) {
+            requerirNoNulo(actividad, "La lista de actividades no puede contener elementos nulos");
+            if (!secuencias.add(actividad.ordenSecuencia())) {
+                throw new IllegalArgumentException(
+                        "No se permiten actividades con secuencia duplicada: " + actividad.ordenSecuencia());
+            }
+            copia.add(actividad);
+        }
+        return List.copyOf(copia);
+    }
+
+    private static String normalizarTextoOpcional(String valor) {
+        return valor == null || valor.isBlank() ? null : valor.trim();
     }
 
     private static void requerirNoNulo(Object valor, String mensaje) {

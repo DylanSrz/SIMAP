@@ -105,13 +105,13 @@ class OrdenMantenimientoTest {
                 List.of("s3://simap/adjuntos/foto-1.jpg"));
 
         orden.finalizar(TECNICO_ID, informeConEvidencia, T3);
-        assertFalse(orden.requiereMaquinaEnMantenimiento());
+        assertTrue(orden.requiereMaquinaEnMantenimiento());
         assertEquals(List.of("s3://simap/adjuntos/foto-1.jpg"), orden.adjuntos());
 
         orden.rechazar(SUPERVISOR_ID, "  Falta registrar la medición de temperatura final  ", T4);
         assertEquals(EstadoOrden.RECHAZADA, orden.estado());
         assertEquals("Falta registrar la medición de temperatura final", orden.motivoRechazo());
-        assertFalse(orden.requiereMaquinaEnMantenimiento());
+        assertTrue(orden.requiereMaquinaEnMantenimiento());
 
         orden.iniciarEjecucion(TECNICO_ID, T5);
         assertEquals(EstadoOrden.EN_EJECUCION, orden.estado());
@@ -138,7 +138,7 @@ class OrdenMantenimientoTest {
     }
 
     @Test
-    void rechazaProgramacionConCamposInvalidosOAutomaticaSinCreador() {
+    void rechazaProgramacionConCamposInvalidosYPermitePreventivaAutomaticaSinCreador() {
         List<ActividadOrden> acts = List.of(ActividadOrden.pendiente(null, "Revisar", 1));
 
         assertThrows(IllegalArgumentException.class, () -> OrdenMantenimiento.programar(
@@ -157,6 +157,8 @@ class OrdenMantenimientoTest {
                 1L, MAQUINA_ID, null, TipoOrden.PREVENTIVA, PrioridadOrden.MEDIA, false, "Título", "Desc", T1, null, acts, T0));
         assertThrows(IllegalArgumentException.class, () -> OrdenMantenimiento.programar(
                 1L, MAQUINA_ID, null, TipoOrden.PREVENTIVA, PrioridadOrden.MEDIA, false, "Título", "Desc", T1, SUPERVISOR_ID, acts, null));
+        assertThrows(IllegalArgumentException.class, () -> OrdenMantenimiento.programar(
+                1L, MAQUINA_ID, null, TipoOrden.CORRECTIVA, PrioridadOrden.MEDIA, true, "Título", "Desc", T1, null, acts, T0));
 
         OrdenMantenimiento automatica = crearOrden(TipoOrden.PREVENTIVA, true, acts);
         assertTrue(automatica.generadaAutomaticamente());
@@ -379,6 +381,150 @@ class OrdenMantenimientoTest {
         assertThrows(IllegalArgumentException.class, () -> new CambioEstadoOrden(null, null, 1L, null, T0));
         assertThrows(IllegalArgumentException.class, () -> new CambioEstadoOrden(null, EstadoOrden.PROGRAMADA, 1L, null, null));
         assertThrows(IllegalArgumentException.class, () -> new CambioEstadoOrden(EstadoOrden.FINALIZADA, EstadoOrden.RECHAZADA, 1L, " ", T0));
+    }
+
+    @Test
+    void permiteAgregarActividadesAOrdenCreadaSinEllasYLlevarlaHastaFinalizada() {
+        OrdenMantenimiento orden = crearOrden(TipoOrden.CORRECTIVA, false, List.of());
+
+        orden.agregarActividad(ActividadOrden.pendiente(null, "Inspeccionar carcasa", 1));
+        orden.asignar(SUPERVISOR_ID, TECNICO_ID, T1);
+        orden.agregarActividad(ActividadOrden.pendiente(null, "Verificar aislamiento", 2));
+        orden.iniciarEjecucion(TECNICO_ID, T2);
+        orden.agregarActividad(ActividadOrden.pendiente(null, "Ajustar bornes", 3));
+
+        orden.completarActividad(1, T2.plusSeconds(300));
+        orden.completarActividad(2, T2.plusSeconds(600));
+        orden.completarActividad(3, T2.plusSeconds(900));
+
+        InformeCierre cierreCorrectiva = new InformeCierre(
+                60, T3, 4L, null, List.of(), true, List.of(), true, "Corregido", List.of());
+        orden.finalizar(TECNICO_ID, cierreCorrectiva, T3);
+        assertEquals(EstadoOrden.FINALIZADA, orden.estado());
+        assertEquals(3, orden.actividades().size());
+
+        assertThrows(IllegalStateException.class,
+                () -> orden.agregarActividad(ActividadOrden.pendiente(null, "Extra en finalizada", 4)));
+
+        orden.rechazar(SUPERVISOR_ID, "Falta reapriete final", T4);
+        assertThrows(IllegalStateException.class,
+                () -> orden.agregarActividad(ActividadOrden.pendiente(null, "Extra en rechazada", 4)));
+
+        orden.iniciarEjecucion(TECNICO_ID, T5);
+        orden.agregarActividad(ActividadOrden.pendiente(null, "Reapriete final", 4));
+        orden.completarActividad(4, T5.plusSeconds(300));
+        orden.finalizar(TECNICO_ID, cierreCorrectiva, T6);
+        orden.aprobar(SUPERVISOR_ID, T7);
+
+        assertEquals(EstadoOrden.APROBADA, orden.estado());
+        assertEquals(4, orden.actividades().size());
+        assertThrows(IllegalStateException.class,
+                () -> orden.agregarActividad(ActividadOrden.pendiente(null, "Extra en aprobada", 5)));
+    }
+
+    @Test
+    void rechazaActividadesConSecuenciasDuplicadasAlProgramarYAlAgregar() {
+        List<ActividadOrden> duplicadas = List.of(
+                ActividadOrden.pendiente(null, "Inspeccionar el motor", 1),
+                ActividadOrden.pendiente(null, "Lubricar los rodamientos", 1));
+        assertThrows(IllegalArgumentException.class, () -> crearOrden(TipoOrden.PREVENTIVA, false, duplicadas));
+
+        List<ActividadOrden> conNulo = java.util.Arrays.asList(
+                ActividadOrden.pendiente(null, "Paso válido", 1),
+                null);
+        assertThrows(IllegalArgumentException.class, () -> crearOrden(TipoOrden.PREVENTIVA, false, conNulo));
+
+        OrdenMantenimiento orden = crearOrden(TipoOrden.PREVENTIVA, false, List.of(
+                ActividadOrden.pendiente(null, "Paso 1", 1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> orden.agregarActividad(ActividadOrden.pendiente(null, "Duplicado", 1)));
+        assertEquals(1, orden.actividades().size());
+    }
+
+    @Test
+    void cierreValidaFechaFinAlternativaCuandoInformeNoTraeFechaFinReal() {
+        OrdenMantenimiento orden = crearOrdenEnEjecucionConActividadLista(TipoOrden.PREVENTIVA);
+        InformeCierre informeSinFechaFin = new InformeCierre(
+                45, null, null, null, List.of(), true, List.of(), true, "Cierre sin fecha explícita", List.of());
+
+        CierreOrdenInvalidoException ex = assertThrows(
+                CierreOrdenInvalidoException.class,
+                () -> orden.finalizar(TECNICO_ID, informeSinFechaFin, T2.minusSeconds(60)));
+        assertEquals(1, ex.incumplimientos().size());
+        assertEquals(EstadoOrden.EN_EJECUCION, orden.estado());
+        assertNull(orden.fechaFinReal());
+        assertEquals(3, orden.historial().size());
+    }
+
+    @Test
+    void reconstruyeOrdenPersistidaEnEstadoAvanzadoYPermiteContinuarCiclo() {
+        List<ActividadOrden> actividades = List.of(
+                new ActividadOrden(1L, "Cambiar sello", 1, true, T2.plusSeconds(600)));
+        List<CambioEstadoOrden> historial = List.of(
+                new CambioEstadoOrden(null, EstadoOrden.PROGRAMADA, SUPERVISOR_ID, null, T0),
+                new CambioEstadoOrden(EstadoOrden.PROGRAMADA, EstadoOrden.ASIGNADA, SUPERVISOR_ID, null, T1),
+                new CambioEstadoOrden(EstadoOrden.ASIGNADA, EstadoOrden.EN_EJECUCION, TECNICO_ID, null, T2),
+                new CambioEstadoOrden(EstadoOrden.EN_EJECUCION, EstadoOrden.FINALIZADA, TECNICO_ID, null, T3));
+
+        OrdenMantenimiento orden = OrdenMantenimiento.reconstruir(new OrdenMantenimiento.DatosReconstruccion(
+                200L,
+                MAQUINA_ID,
+                COMPONENTE_ID,
+                TipoOrden.CORRECTIVA,
+                PrioridadOrden.CRITICA,
+                EstadoOrden.FINALIZADA,
+                false,
+                "Fuga en sello",
+                "Reparación correctiva",
+                T1,
+                T2,
+                T3,
+                90,
+                SUPERVISOR_ID,
+                SUPERVISOR_ID,
+                TECNICO_ID,
+                7L,
+                "  Desgaste  ",
+                true,
+                true,
+                "  Lista para pruebas  ",
+                null,
+                actividades,
+                List.of(),
+                List.of(),
+                List.of(),
+                historial));
+
+        assertEquals(200L, orden.id());
+        assertEquals(EstadoOrden.FINALIZADA, orden.estado());
+        assertEquals("Desgaste", orden.causaFallaDetalle());
+        assertEquals("Lista para pruebas", orden.observacionesCierre());
+        assertEquals(4, orden.historial().size());
+        assertTrue(orden.requiereMaquinaEnMantenimiento());
+
+        orden.aprobar(SUPERVISOR_ID, T4);
+        assertEquals(EstadoOrden.APROBADA, orden.estado());
+        assertEquals(5, orden.historial().size());
+        assertFalse(orden.requiereMaquinaEnMantenimiento());
+
+        assertThrows(IllegalArgumentException.class, () -> OrdenMantenimiento.reconstruir(null));
+        assertThrows(IllegalArgumentException.class, () -> OrdenMantenimiento.reconstruir(
+                new OrdenMantenimiento.DatosReconstruccion(
+                        201L, MAQUINA_ID, null, TipoOrden.CORRECTIVA, PrioridadOrden.ALTA, EstadoOrden.PROGRAMADA,
+                        true, "Auto", "Inválida", T1, null, null, null, null, null, null,
+                        null, null, false, false, null, null, List.of(), List.of(), List.of(), List.of(), List.of())));
+        assertThrows(IllegalArgumentException.class, () -> OrdenMantenimiento.reconstruir(
+                new OrdenMantenimiento.DatosReconstruccion(
+                        202L, MAQUINA_ID, null, TipoOrden.PREVENTIVA, PrioridadOrden.MEDIA, EstadoOrden.FINALIZADA,
+                        false, "Fechas malas", "Desc", T1, T3, T2, 30, SUPERVISOR_ID, SUPERVISOR_ID, TECNICO_ID,
+                        null, null, true, true, null, null, List.of(), List.of(), List.of(), List.of(), List.of())));
+        assertThrows(IllegalArgumentException.class, () -> OrdenMantenimiento.reconstruir(
+                new OrdenMantenimiento.DatosReconstruccion(
+                        203L, MAQUINA_ID, null, TipoOrden.PREVENTIVA, PrioridadOrden.MEDIA, EstadoOrden.PROGRAMADA,
+                        false, "Duplicadas", "Desc", T1, null, null, null, SUPERVISOR_ID, null, null,
+                        null, null, false, false, null, null,
+                        List.of(ActividadOrden.pendiente(null, "A", 1), ActividadOrden.pendiente(null, "B", 1)),
+                        List.of(), List.of(), List.of(), List.of())));
     }
 
     private static void assertTransicionInvalida(EstadoOrden origenEsperado, EstadoOrden destinoEsperado, Runnable accion) {
