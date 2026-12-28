@@ -19,10 +19,6 @@ spring:
     validate-on-migrate: true
     baseline-on-migrate: false
     out-of-order: false
-    placeholders:
-      admin_nombre: ${SIMAP_ADMIN_NOMBRE:Administrador SIMAP}
-      admin_correo: ${SIMAP_ADMIN_CORREO:admin@simap.local}
-      admin_password: ${SIMAP_ADMIN_PASSWORD}
 
 springdoc:
   api-docs:

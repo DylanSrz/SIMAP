@@ -638,8 +638,9 @@ CREATE INDEX idx_auditoria_entidad_fecha
 CREATE INDEX idx_auditoria_fecha
     ON auditoria.registro_auditoria(registrado_en DESC);
 
--- Garantiza solo inserciones incluso para el usuario propietario de la tabla
--- (mismo comportamiento en Docker Compose y Amazon RDS sin requerir SUPERUSER)
+-- Bloquea modificaciones y borrados accidentales (también para el propietario de la tabla,
+-- salvo desactivación explícita del trigger); mismo comportamiento en Docker Compose
+-- y Amazon RDS sin requerir SUPERUSER.
 CREATE OR REPLACE FUNCTION auditoria.impedir_modificacion_registro()
 RETURNS TRIGGER
 LANGUAGE plpgsql

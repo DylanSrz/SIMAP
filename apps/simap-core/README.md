@@ -35,9 +35,6 @@ Comprueba que la salida de `-v` indique Java 21. El ejecutable `java` del PATH p
 | `SIMAP_DB_URL` | *(obligatoria)* | URL JDBC de PostgreSQL. En Docker Compose desde el host: `jdbc:postgresql://localhost:5432/simap`; en RDS: `jdbc:postgresql://<endpoint>:5432/simap?sslmode=require`. |
 | `SIMAP_DB_USERNAME` | *(obligatoria)* | Usuario de PostgreSQL. |
 | `SIMAP_DB_PASSWORD` | *(obligatoria)* | Contraseña de PostgreSQL (sin valor de respaldo en YAML). |
-| `SIMAP_ADMIN_NOMBRE` | `Administrador SIMAP` | Nombre completo del usuario administrador semilla (`V2`). |
-| `SIMAP_ADMIN_CORREO` | `admin@simap.local` | Correo del usuario administrador semilla (`V2`). |
-| `SIMAP_ADMIN_PASSWORD` | *(obligatoria)* | Contraseña inicial (mínimo 8 caracteres) del administrador semilla (`V2`), hasheada con bcrypt en PostgreSQL vía `pgcrypto`. |
 | `SIMAP_MQTT_ENABLED` | `false` | Activa la suscripción MQTT con Spring Integration (`true` al conectar con Mosquitto). |
 | `SIMAP_MQTT_BROKER_URL` | `tcp://localhost:1883` | URL del broker Eclipse Mosquitto. |
 | `SIMAP_MQTT_CLIENT_ID` | `simap-core-mqtt` | Identificador del cliente MQTT (sesión persistente para QoS 1). |
@@ -52,7 +49,7 @@ Comprueba que la salida de `-v` indique Java 21. El ejecutable `java` del PATH p
 Las migraciones viven en `src/main/resources/db/migration/` y se ejecutan automáticamente al iniciar `simap-core` (tabla de historial `public.flyway_schema_history`, aislada del esquema `notificaciones` que administra `simap-notifications`):
 
 - **`V1__esquema_inicial.sql`:** habilita `pgcrypto` (extensión *trusted* en PostgreSQL 16, compatible con Docker Compose y Amazon RDS sin `SUPERUSER`), crea las 37 tablas del esquema `public` con llaves foráneas, restricciones e índices, y crea el esquema separado `auditoria` con `auditoria.registro_auditoria` protegida como **solo inserciones** (trigger `BEFORE UPDATE OR DELETE OR TRUNCATE` y `REVOKE ... FROM PUBLIC`).
-- **`V2__catalogos_y_roles.sql`:** siembra el rol fijo `ADMINISTRADOR`, las 3 plantillas editables (`SUPERVISOR_MANTENIMIENTO`, `TECNICO_MANTENIMIENTO`, `OPERADOR`), el catálogo fijo de 14 permisos, `rol_permiso`, `tipo_maquina = MOTOR_ELECTRICO`, catálogos del motor, parámetros iniciales del sistema y el usuario administrador semilla con placeholders alimentados por variables de entorno (`SIMAP_ADMIN_*`).
+- **`V2__catalogos_y_roles.sql`:** siembra el rol fijo `ADMINISTRADOR`, las 3 plantillas editables (`SUPERVISOR_MANTENIMIENTO`, `TECNICO_MANTENIMIENTO`, `OPERADOR`), el catálogo fijo de 14 permisos, `rol_permiso`, `tipo_maquina = MOTOR_ELECTRICO`, catálogos del motor y parámetros iniciales del sistema (el usuario administrador semilla se crea al iniciar `simap-core`, no en la migración SQL).
 
 Las mismas migraciones corren sin cambios en **Docker Compose** (`infra/docker-compose.yml`) y en **Amazon RDS PostgreSQL** (basta con configurar `SIMAP_DB_URL` con `?sslmode=require` y las credenciales correspondientes).
 

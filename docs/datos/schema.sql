@@ -649,7 +649,7 @@ CREATE INDEX idx_auditoria_fecha
 
 -- Roles (Regla 2: Administrador fijo + 3 plantillas editables)
 INSERT INTO rol (nombre, descripcion, es_sistema, es_plantilla) VALUES
-    ('ADMINISTRADOR', 'Acceso completo y administración de usuarios, roles, catálogos y parámetros.', TRUE, FALSE),
+    ('ADMINISTRADOR', 'Administración de usuarios, roles, inventario, documentos, catálogos, parámetros, monitoreo y auditoría.', TRUE, FALSE),
     ('SUPERVISOR_MANTENIMIENTO', 'Planifica, asigna y supervisa mantenimientos, aprueba cierres y revisa alertas.', FALSE, TRUE),
     ('TECNICO_MANTENIMIENTO', 'Ejecuta órdenes asignadas, consulta manuales y registra informes de cierre.', FALSE, TRUE),
     ('OPERADOR', 'Reporta fallas y anomalías de los motores eléctricos mediante formulario o QR + voz.', FALSE, TRUE);

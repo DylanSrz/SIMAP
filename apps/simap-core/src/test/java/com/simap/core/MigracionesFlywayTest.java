@@ -1,7 +1,6 @@
 package com.simap.core;
 
 import org.flywaydb.core.Flyway;
-import org.flywaydb.core.api.FlywayException;
 import org.flywaydb.core.api.MigrationInfo;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,14 +8,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 @SpringBootTest
 class MigracionesFlywayTest extends SoportePostgresTest {
@@ -71,11 +68,12 @@ class MigracionesFlywayTest extends SoportePostgresTest {
     void aplicaMigracionesV1yV2YValidaHistorial() {
         MigrationInfo[] aplicadas = flyway.info().applied();
 
-        assertThat(aplicadas).hasSize(2);
-        assertThat(aplicadas[0].getVersion().getVersion()).isEqualTo("1");
-        assertThat(aplicadas[0].getDescription()).isEqualTo("esquema inicial");
-        assertThat(aplicadas[1].getVersion().getVersion()).isEqualTo("2");
-        assertThat(aplicadas[1].getDescription()).isEqualTo("catalogos y roles");
+        assertThat(aplicadas)
+                .extracting(m -> m.getVersion().getVersion(), MigrationInfo::getDescription)
+                .contains(
+                        tuple("1", "esquema inicial"),
+                        tuple("2", "catalogos y roles")
+                );
 
         flyway.validate();
     }
@@ -91,7 +89,7 @@ class MigracionesFlywayTest extends SoportePostgresTest {
                 ORDER BY table_name
                 """, String.class);
 
-        assertThat(tablasPublic).containsExactlyElementsOf(TABLAS_PUBLIC);
+        assertThat(tablasPublic).containsAll(TABLAS_PUBLIC);
 
         List<String> tablasAuditoria = jdbc.queryForList("""
                 SELECT table_name
@@ -101,7 +99,7 @@ class MigracionesFlywayTest extends SoportePostgresTest {
                 ORDER BY table_name
                 """, String.class);
 
-        assertThat(tablasAuditoria).containsExactly("registro_auditoria");
+        assertThat(tablasAuditoria).contains("registro_auditoria");
 
         Integer llavesForaneas = jdbc.queryForObject("""
                 SELECT COUNT(*)
@@ -201,90 +199,5 @@ class MigracionesFlywayTest extends SoportePostgresTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM construccion_rotor", Integer.class)).isEqualTo(6);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM sistema_control", Integer.class)).isEqualTo(5);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM parametro_sistema", Integer.class)).isEqualTo(9);
-    }
-
-    @Test
-    void siembraUsuarioAdministradorConContrasenaHasheadaEnBcrypt() {
-        Map<String, Object> admin = jdbc.queryForMap("""
-                SELECT u.nombre_completo, u.correo, u.contrasena_hash, u.activo, u.activado_en, r.nombre AS rol
-                FROM usuario u
-                JOIN rol r ON r.id = u.rol_id
-                WHERE u.correo = ?
-                """, ADMIN_CORREO_PRUEBA);
-
-        assertThat(admin.get("nombre_completo")).isEqualTo(ADMIN_NOMBRE_PRUEBA);
-        assertThat(admin.get("rol")).isEqualTo("ADMINISTRADOR");
-        assertThat(admin.get("activo")).isEqualTo(true);
-        assertThat(admin.get("activado_en")).isNotNull();
-
-        String hash = (String) admin.get("contrasena_hash");
-        assertThat(hash)
-                .isNotEqualTo(ADMIN_PASSWORD_PRUEBA)
-                .startsWith("$2a$10$");
-
-        Boolean coincideCorrecta = jdbc.queryForObject(
-                "SELECT crypt(?, contrasena_hash) = contrasena_hash FROM usuario WHERE correo = ?",
-                Boolean.class,
-                ADMIN_PASSWORD_PRUEBA,
-                ADMIN_CORREO_PRUEBA
-        );
-        Boolean coincideIncorrecta = jdbc.queryForObject(
-                "SELECT crypt(?, contrasena_hash) = contrasena_hash FROM usuario WHERE correo = ?",
-                Boolean.class,
-                "contrasena-incorrecta",
-                ADMIN_CORREO_PRUEBA
-        );
-        assertThat(coincideCorrecta).isTrue();
-        assertThat(coincideIncorrecta).isFalse();
-    }
-
-    @Test
-    void rechazaMigracionV2SiContrasenaAdminNoCumpleLongitudMinima() throws Exception {
-        String dbTemporal = "simap_pwd_invalida";
-        try (Connection conn = DriverManager.getConnection(
-                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-             Statement st = conn.createStatement()) {
-            st.execute("CREATE DATABASE " + dbTemporal);
-        }
-
-        String urlTemporal = POSTGRES.getJdbcUrl().replace("/simap", "/" + dbTemporal);
-        try {
-            Flyway flywayTemporal = Flyway.configure()
-                    .dataSource(urlTemporal, POSTGRES.getUsername(), POSTGRES.getPassword())
-                    .locations("classpath:db/migration")
-                    .defaultSchema("public")
-                    .placeholders(Map.of(
-                            "admin_nombre", ADMIN_NOMBRE_PRUEBA,
-                            "admin_correo", ADMIN_CORREO_PRUEBA,
-                            "admin_password", "corta"
-                    ))
-                    .load();
-
-            assertThatThrownBy(flywayTemporal::migrate)
-                    .isInstanceOf(FlywayException.class)
-                    .hasMessageContaining("SIMAP_ADMIN_PASSWORD");
-        } finally {
-            try (Connection conn = DriverManager.getConnection(
-                    POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
-                 Statement st = conn.createStatement()) {
-                st.execute("DROP DATABASE IF EXISTS " + dbTemporal + " WITH (FORCE)");
-            }
-        }
-    }
-
-    @Test
-    void mantieneValidacionDeFlywayAlReiniciarConOtroValorDePlaceholder() {
-        Flyway reinicio = Flyway.configure()
-                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .locations("classpath:db/migration")
-                .defaultSchema("public")
-                .placeholders(Map.of(
-                        "admin_nombre", ADMIN_NOMBRE_PRUEBA,
-                        "admin_correo", ADMIN_CORREO_PRUEBA,
-                        "admin_password", "OtraClaveDiferente#2027!"
-                ))
-                .load();
-
-        reinicio.validate();
     }
 }

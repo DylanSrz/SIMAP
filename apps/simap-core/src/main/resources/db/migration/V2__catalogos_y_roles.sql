@@ -1,12 +1,14 @@
 -- ============================================================================
--- SIMAP - Migración Flyway V2: Catálogos, roles, permisos y administrador semilla
+-- SIMAP - Migración Flyway V2: Catálogos, roles y permisos iniciales
 -- Compatible con Docker Compose (postgres:16-alpine) y Amazon RDS PostgreSQL.
--- Referencia: docs/datos/schema.sql (§9), CLAUDE.md (Reglas 1, 2, 9 y 11)
+-- Referencia: docs/datos/schema.sql (§9), CLAUDE.md (Reglas 2, 9 y 11)
+-- Nota: El usuario inicial ADMINISTRADOR se crea al iniciar simap-core con
+-- credenciales desde variables de entorno (issue #100), nunca en la migración SQL.
 -- ============================================================================
 
 -- 1. Roles (Regla 2: Administrador fijo + 3 plantillas editables)
 INSERT INTO rol (nombre, descripcion, es_sistema, es_plantilla) VALUES
-    ('ADMINISTRADOR', 'Acceso completo y administración de usuarios, roles, catálogos y parámetros.', TRUE, FALSE),
+    ('ADMINISTRADOR', 'Administración de usuarios, roles, inventario, documentos, catálogos, parámetros, monitoreo y auditoría.', TRUE, FALSE),
     ('SUPERVISOR_MANTENIMIENTO', 'Planifica, asigna y supervisa mantenimientos, aprueba cierres y revisa alertas.', FALSE, TRUE),
     ('TECNICO_MANTENIMIENTO', 'Ejecuta órdenes asignadas, consulta manuales y registra informes de cierre.', FALSE, TRUE),
     ('OPERADOR', 'Reporta fallas y anomalías de los motores eléctricos mediante formulario o QR + voz.', FALSE, TRUE);
@@ -102,47 +104,3 @@ INSERT INTO parametro_sistema (clave, valor, tipo_dato, descripcion) VALUES
     ('ia.cuota_defecto_consultas', '50', 'INTEGER', 'Límite por defecto de consultas IA por ventana de tiempo'),
     ('ia.cuota_defecto_tokens', '100000', 'INTEGER', 'Límite por defecto de tokens IA por ventana de tiempo'),
     ('ia.cuota_defecto_ventana_minutos', '1440', 'INTEGER', 'Ventana de tiempo por defecto en minutos (24 horas)');
-
--- 8. Usuario administrador semilla (Reglas 1 y 2)
--- Los valores provienen de variables de entorno mediante placeholders de Flyway
--- y la contraseña se almacena exclusivamente como hash bcrypt (pgcrypto).
-DO $seed_admin$
-DECLARE
-    v_admin_nombre   TEXT := trim($p_nombre$ ${admin_nombre} $p_nombre$);
-    v_admin_correo   TEXT := lower(trim($p_correo$ ${admin_correo} $p_correo$));
-    v_admin_password TEXT := substr($p_pwd$ ${admin_password}$p_pwd$, 2);
-    v_rol_admin_id   BIGINT;
-BEGIN
-    IF v_admin_nombre = '' THEN
-        RAISE EXCEPTION 'SIMAP_ADMIN_NOMBRE no puede estar vacío al ejecutar V2__catalogos_y_roles.sql';
-    END IF;
-
-    IF v_admin_correo = '' OR position('@' IN v_admin_correo) = 0 THEN
-        RAISE EXCEPTION 'SIMAP_ADMIN_CORREO debe ser un correo válido al ejecutar V2__catalogos_y_roles.sql';
-    END IF;
-
-    IF length(trim(v_admin_password)) < 8 OR v_admin_password = '$' || '{admin_password}' THEN
-        RAISE EXCEPTION 'SIMAP_ADMIN_PASSWORD es obligatorio y debe tener al menos 8 caracteres al ejecutar V2__catalogos_y_roles.sql';
-    END IF;
-
-    SELECT id INTO STRICT v_rol_admin_id
-    FROM rol
-    WHERE nombre = 'ADMINISTRADOR';
-
-    INSERT INTO usuario (
-        rol_id,
-        nombre_completo,
-        correo,
-        contrasena_hash,
-        activo,
-        activado_en
-    ) VALUES (
-        v_rol_admin_id,
-        v_admin_nombre,
-        v_admin_correo,
-        crypt(v_admin_password, gen_salt('bf', 10)),
-        TRUE,
-        NOW()
-    );
-END
-$seed_admin$;
