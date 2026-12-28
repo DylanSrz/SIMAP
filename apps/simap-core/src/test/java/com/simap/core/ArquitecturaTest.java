@@ -6,6 +6,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.Test;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 class ArquitecturaTest {
 
@@ -38,6 +39,13 @@ class ArquitecturaTest {
         classes().that().resideInAPackage(APLICACION)
                 .should().onlyDependOnClassesThat().resideInAnyPackage("java..", DOMINIO, APLICACION)
                 .allowEmptyShould(false)
+                .check(PRODUCCION);
+    }
+
+    @Test
+    void lecturasNoDependeDeRabbitMqSegunAdr0007() {
+        noClasses().that().resideInAPackage("com.simap.core.lecturas..")
+                .should().dependOnClassesThat().resideInAnyPackage("org.springframework.amqp..", "com.rabbitmq..")
                 .check(PRODUCCION);
     }
 }
