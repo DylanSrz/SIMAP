@@ -77,6 +77,30 @@ SPRING_PROFILES_ACTIVE=prod SERVER_PORT=8081 "$JAVA_HOME/bin/java" -jar target/s
 
 Los enlaces usan el puerto predeterminado. Actuator solo publica `health` y en `prod` omite los detalles internos. Swagger, OpenAPI y el ejemplo se habilitan con `dev` y quedan desactivados si también se activa `prod`. En desarrollo, springdoc sirve los recursos de la interfaz bajo `/swagger-ui/**`.
 
+## Administrador semilla
+
+Configura estas variables en el entorno del proceso de `simap-core` antes del primer arranque si todavía no existe un usuario con el rol `ADMINISTRADOR`.
+
+| Variable | Valor esperado |
+| --- | --- |
+| `SIMAP_ADMIN_NAME` | Nombre completo. |
+| `SIMAP_ADMIN_EMAIL` | Correo electrónico. |
+| `SIMAP_ADMIN_PASSWORD` | Contraseña inicial. |
+
+1. Prepara PostgreSQL. Para el entorno local con Compose, configura `infra/.env` según la [guía de infraestructura](../../infra/README.md) y ejecuta `docker compose up -d postgres` desde `infra`.
+2. Configura `SIMAP_DB_*` y las tres variables de la tabla en el entorno que heredará Java. Usa [`.env.example`](.env.example) como guía. Spring Boot requiere que la terminal o el mecanismo de despliegue suministre las variables de un `.env` al proceso. La sola presencia del archivo no las carga. Mantén cualquier `.env` local fuera de Git y evita poner contraseñas reales en comandos versionados, archivos públicos, capturas o registros. En despliegues, inyecta las credenciales mediante el mecanismo de secretos del entorno.
+3. Ejecuta uno de los [comandos de arranque con Maven](#ejecutar-desde-la-raíz-del-repositorio) o el comando del JAR de esta guía. Tras aplicar Flyway, el servicio crea al administrador activo y almacena el hash BCrypt. Si la creación es necesaria y las credenciales faltan, son inválidas o la operación falla, el arranque termina con error.
+
+El Compose versionado prepara PostgreSQL y otros servicios de apoyo. `simap-core` se ejecuta aparte y recibe sus variables de la terminal o del entorno de despliegue, por lo que `infra/.env` por sí solo no suministra las credenciales semilla a Java.
+
+El nombre y el correo son obligatorios y admiten hasta 150 puntos de código Unicode. El nombre no puede estar en blanco ni contener caracteres nulos. El correo debe tener un formato válido según la validación del módulo, con una parte local y un dominio separados por `@`, sin espacios. Los datos deben ser representables en UTF-8.
+
+La contraseña debe incluir al menos 12 puntos de código Unicode, una mayúscula, una minúscula, un dígito y un carácter especial de puntuación o símbolo. El máximo es de 72 bytes UTF-8. Un carácter puede ocupar varios bytes. Se rechazan valores ausentes, en blanco o inválidos. El inicializador lee la contraseña literalmente, sin recorte, normalización ni interpolación. Por precaución, un valor completo con forma de placeholder, como `${VARIABLE}`, se trata como ausente. Estas reglas son provisionales y la comprobación de contraseñas comunes o comprometidas sigue pendiente.
+
+Si ya existe un administrador, incluso inactivo, el servicio puede arrancar con las variables ausentes, diferentes o inválidas. Cambiarlas tras la creación conserva el nombre, el correo, el estado y el hash del usuario existente.
+
+En una ejecución web el puerto HTTP puede abrirse antes de que termine `ApplicationRunner`. Spring Boot publica `ApplicationReadyEvent` después de que los runners terminan correctamente.
+
 ## Recorrer el módulo de referencia
 
 La regla 3 de [CLAUDE.md](../../CLAUDE.md) exige al menos un manual técnico para activar una máquina. La consulta comprueba ese requisito sin cambiar el estado de la máquina. Los datos son ficticios y de solo lectura.

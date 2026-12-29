@@ -89,6 +89,16 @@ Cada módulo de `simap-core` y los demás microservicios con lógica de dominio 
 - `simap-core` no llama a `simap-notifications` por HTTP: los eventos pasan por RabbitMQ y el receptor de eventos.
 - Módulos de `simap-core`: usuarios y roles, máquinas y componentes, documentos técnicos, mantenimientos, reportes y QR, lecturas y semáforo. Las capacidades de IA, auditoría de IA y recepción de eventos RabbitMQ viven en sus propios microservicios.
 
+### Inicialización del administrador semilla
+
+Flyway prepara el esquema, los catálogos, los permisos y los roles sin almacenar credenciales del administrador semilla. Después de las migraciones, un `ApplicationRunner` de infraestructura invoca el caso de uso de aplicación en todos los perfiles. El caso de uso delega la validación al dominio, el hash a BCrypt y la persistencia al adaptador JDBC. El repositorio recibe únicamente el hash de la contraseña. Los errores impiden completar el arranque. [Issue #100](https://github.com/DylanSrz/SIMAP/issues/100) · [Decisión en la PR #99](https://github.com/DylanSrz/SIMAP/pull/99#issuecomment-8095432373).
+
+Si falta un administrador, el caso de uso exige credenciales válidas. Para crear el usuario activo, el adaptador JDBC abre una transacción, obtiene y bloquea el rol por nombre (`ADMINISTRADOR`) y vuelve a comprobar la existencia antes de insertar. Este protocolo evita duplicados entre inicializaciones que adquieren el mismo bloqueo y permite que otras operaciones gestionen múltiples usuarios por rol.
+
+La inicialización conserva los datos, el estado y las credenciales de cualquier administrador existente, incluso inactivo. Ese comportamiento corresponde al caso semilla. La gestión de administradores activos sigue sujeta a las reglas de negocio del módulo.
+
+`spring-security-crypto`, con versión gestionada por Spring Boot, es la dependencia mínima incorporada para BCrypt. Su aprobación formal por ADR sigue pendiente y el coste 12 es provisional hasta medir su rendimiento en despliegue.
+
 ## Alcance del MVP
 
 | Prioridad | Funcionalidad |
