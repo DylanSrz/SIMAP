@@ -34,7 +34,7 @@ class CrearAdministradorSemillaServicioTest {
         when(repositorio.existeAdministrador()).thenReturn(false);
         when(generadorHash.generar(CONTRASENA_FICTICIA)).thenReturn(HASH_FICTICIO);
 
-        casoDeUso.crear(NOMBRE, CORREO, CONTRASENA_FICTICIA);
+        casoDeUso.crear(NOMBRE, "MarIA@EXAMPLE.Org", CONTRASENA_FICTICIA);
 
         // El orden confirma que se consulta primero y que la escritura recibe el hash ya generado.
         var orden = inOrder(repositorio, generadorHash);
@@ -103,6 +103,20 @@ class CrearAdministradorSemillaServicioTest {
 
         assertThrows(IllegalArgumentException.class, () -> casoDeUso.crear(nombre, correo, CONTRASENA_FICTICIA));
 
+        verificarQueSoloConsultoLaExistencia();
+    }
+
+    @Test
+    void rechazaElCorreoSiLaNormalizacionLoHaceSuperarElLimite() {
+        when(repositorio.existeAdministrador()).thenReturn(false);
+        // La I con punto se convierte en dos puntos de código al pasar a minúsculas.
+        String correo = "a".repeat(137) + "İ@example.org";
+        assertEquals(150, correo.codePointCount(0, correo.length()));
+
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> casoDeUso.crear(NOMBRE, correo, CONTRASENA_FICTICIA));
+
+        assertEquals("El correo no puede superar 150 caracteres", error.getMessage());
         verificarQueSoloConsultoLaExistencia();
     }
 

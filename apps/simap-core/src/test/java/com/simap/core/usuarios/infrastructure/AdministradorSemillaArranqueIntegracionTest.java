@@ -49,6 +49,7 @@ class AdministradorSemillaArranqueIntegracionTest {
 
     private static final String NOMBRE = "María D'Ávila";
     private static final String CORREO = "semilla@example.invalid";
+    private static final String CORREO_CON_MAYUSCULAS = "Semilla@EXAMPLE.invalid";
     private static final String CONTRASENA = "Prueba1!abc😀";
     private static final String FALTA_CONTRASENA = "Se requiere la contraseña del administrador semilla";
     private static final String COMPOSICION =
@@ -81,7 +82,7 @@ class AdministradorSemillaArranqueIntegracionTest {
 
     @Test
     void primerArranqueMigraYCreaUnAdministradorActivoConHashVerificable(CapturedOutput salida) {
-        arrancar(credenciales(NOMBRE, CORREO, CONTRASENA));
+        arrancar(credenciales(NOMBRE, CORREO_CON_MAYUSCULAS, CONTRASENA));
 
         comprobarMigraciones();
         var usuario = administradorUnico();
@@ -95,6 +96,7 @@ class AdministradorSemillaArranqueIntegracionTest {
         assertTrue(verificador.matches(CONTRASENA, hash));
         assertFalse(verificador.matches("OtraClaveFicticia1!", hash));
         comprobarSalidaSegura(salida.getAll(), CORREO, CONTRASENA);
+        comprobarSalidaSegura(salida.getAll(), CORREO_CON_MAYUSCULAS, CONTRASENA);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -123,7 +125,8 @@ class AdministradorSemillaArranqueIntegracionTest {
     @Test
     void respetaAlAdministradorInactivo(CapturedOutput salida) {
         arrancar(credenciales(NOMBRE, CORREO, CONTRASENA));
-        assertThat(jdbc.update("UPDATE usuario SET activo = FALSE WHERE correo = ?", CORREO)).isOne();
+        assertThat(jdbc.update("UPDATE usuario SET activo = FALSE, correo = ? WHERE correo = ?",
+                CORREO_CON_MAYUSCULAS, CORREO)).isOne();
         var original = administradorUnico();
 
         String otroCorreo = "otro@example.invalid";
@@ -131,6 +134,7 @@ class AdministradorSemillaArranqueIntegracionTest {
         arrancar(credenciales("Otro nombre", otroCorreo, otraContrasena));
 
         comprobarSalidaSegura(salida.getAll(), CORREO, CONTRASENA);
+        comprobarSalidaSegura(salida.getAll(), CORREO_CON_MAYUSCULAS, CONTRASENA);
         comprobarSalidaSegura(salida.getAll(), otroCorreo, otraContrasena);
         assertTrue(original.equals(administradorUnico()), "Se modificó al administrador inactivo");
     }
@@ -163,7 +167,7 @@ class AdministradorSemillaArranqueIntegracionTest {
                         "Se requiere el nombre completo del administrador semilla"),
                 Arguments.of("Correo ausente", credenciales(NOMBRE, null, CONTRASENA),
                         "Se requiere el correo del administrador semilla"),
-                Arguments.of("Correo inválido", credenciales(NOMBRE, "sin-arroba", CONTRASENA),
+                Arguments.of("Correo inválido", credenciales(NOMBRE, "SIN-ARROBA", CONTRASENA),
                         "El correo del administrador semilla tiene un formato inválido"));
     }
 
@@ -180,8 +184,9 @@ class AdministradorSemillaArranqueIntegracionTest {
                 """, CORREO);
         var original = jdbc.queryForMap("SELECT * FROM usuario");
 
-        comprobarFallo(credenciales(NOMBRE, CORREO, CONTRASENA), IllegalStateException.class,
-                "Conflicto de clave única al crear el administrador semilla", salida);
+        comprobarFallo(credenciales(NOMBRE, CORREO_CON_MAYUSCULAS, CONTRASENA), IllegalStateException.class,
+                "No se pudo crear el administrador semilla: SIMAP_ADMIN_EMAIL ya pertenece a otro usuario", salida);
+        comprobarSalidaSegura(salida.getAll(), CORREO, CONTRASENA);
 
         assertTrue(original.equals(jdbc.queryForMap("SELECT * FROM usuario")), "Se modificó al operador");
     }

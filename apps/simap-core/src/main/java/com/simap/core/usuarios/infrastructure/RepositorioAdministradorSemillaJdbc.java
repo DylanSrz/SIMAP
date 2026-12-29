@@ -11,6 +11,8 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.SQLException;
+
 @Repository
 class RepositorioAdministradorSemillaJdbc implements RepositorioAdministradorSemilla {
 
@@ -38,8 +40,22 @@ class RepositorioAdministradorSemillaJdbc implements RepositorioAdministradorSem
                     )
                     """, Boolean.class, ROL);
         } catch (DataAccessException error) {
-            throw new IllegalStateException("No se pudo consultar la existencia de administradores");
+            throw new IllegalStateException(
+                    "No se pudo consultar la existencia de administradores" + diagnosticoSqlState(error));
         }
+    }
+
+    private static String diagnosticoSqlState(DataAccessException error) {
+        // Los mensajes y las causas del controlador pueden revelar datos de la conexión.
+        for (Throwable causa = error; causa != null; causa = causa.getCause()) {
+            if (causa instanceof SQLException sql) {
+                String estado = sql.getSQLState();
+                if (estado != null && estado.matches("[A-Z0-9]{5}")) {
+                    return " (SQLState " + estado + ")";
+                }
+            }
+        }
+        return "";
     }
 
     @Override
@@ -74,14 +90,20 @@ class RepositorioAdministradorSemillaJdbc implements RepositorioAdministradorSem
     private void insertarActivo(long rolId, String nombreCompleto, String correo, String contrasenaHash) {
         // La asignación directa evita las trazas de StatementCreatorUtils en Spring.
         // El controlador JDBC y PostgreSQL tienen su propia configuración de logging.
-        jdbc.update("""
+        int filas = jdbc.update("""
                 INSERT INTO usuario (rol_id, nombre_completo, correo, contrasena_hash, activo, activado_en)
                 VALUES (?, ?, ?, ?, TRUE, CURRENT_TIMESTAMP)
+                ON CONFLICT (correo) DO NOTHING
                 """, sentencia -> {
             sentencia.setLong(1, rolId);
             sentencia.setString(2, nombreCompleto);
             sentencia.setString(3, correo);
             sentencia.setString(4, contrasenaHash);
         });
+        // El conflicto de correo omite la fila en PostgreSQL, pero debe impedir el arranque.
+        if (filas == 0) {
+            throw new IllegalStateException(
+                    "No se pudo crear el administrador semilla: SIMAP_ADMIN_EMAIL ya pertenece a otro usuario");
+        }
     }
 }

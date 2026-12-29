@@ -3,12 +3,17 @@ package com.simap.core.usuarios.infrastructure;
 import com.simap.core.usuarios.application.RepositorioAdministradorSemilla;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -16,6 +21,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -24,6 +30,10 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @Testcontainers
 // Usamos un aislamiento distinto para detectar si el adaptador deja de aplicar READ COMMITTED.
@@ -62,6 +72,34 @@ class RepositorioAdministradorSemillaJdbcTest {
     @Test
     void elRolPorSiSoloNoCuentaComoAdministrador() {
         assertThat(repositorio.existeAdministrador()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"08001", "42501"})
+    void conservaSoloElSqlStateDelFalloDeConsulta(String estado) {
+        assertThatThrownBy(() -> repositorioConFalloDeConsulta(estado).existeAdministrador())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("No se pudo consultar la existencia de administradores (SQLState " + estado + ")")
+                .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"08001 con detalle sensible", "abcde"})
+    void omiteUnSqlStateAusenteOConFormatoInvalido(String estado) {
+        assertThatThrownBy(() -> repositorioConFalloDeConsulta(estado).existeAdministrador())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("No se pudo consultar la existencia de administradores")
+                .hasNoCause();
+    }
+
+    private static RepositorioAdministradorSemillaJdbc repositorioConFalloDeConsulta(String estado) {
+        var jdbcSimulado = mock(JdbcTemplate.class);
+        var falloDeRed = new IllegalStateException("host y credenciales ficticias de conexión");
+        var falloSql = new SQLException("detalle sensible del controlador", estado, falloDeRed);
+        when(jdbcSimulado.queryForObject(anyString(), eq(Boolean.class), eq("ADMINISTRADOR")))
+                .thenThrow(new DataAccessResourceFailureException("datos sensibles de JDBC", falloSql));
+        return new RepositorioAdministradorSemillaJdbc(jdbcSimulado, mock(PlatformTransactionManager.class));
     }
 
     @Test
@@ -124,12 +162,30 @@ class RepositorioAdministradorSemillaJdbcTest {
         assertThat(repositorio.existeAdministrador()).isFalse();
         assertThatThrownBy(() -> repositorio.crearActivoSiNoExiste(NOMBRE, CORREO, HASH))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Conflicto de clave única")
+                .hasMessage("No se pudo crear el administrador semilla: SIMAP_ADMIN_EMAIL ya pertenece a otro usuario")
                 .hasMessageNotContaining(CORREO)
                 .hasMessageNotContaining(HASH)
                 .hasNoCause();
 
         assertThat(jdbc.queryForMap("SELECT * FROM usuario")).isEqualTo(original);
+    }
+
+    @Test
+    void conservaElErrorGenericoParaUnaClaveUnicaAjenaAlCorreo() {
+        insertarUsuarioInactivo("OPERADOR", CORREO);
+        var original = jdbc.queryForMap("SELECT * FROM usuario");
+        // El índice de prueba fuerza una colisión ajena al correo sin modificar las migraciones.
+        jdbc.execute("CREATE UNIQUE INDEX usuario_nombre_prueba ON usuario (nombre_completo)");
+        try {
+            assertThatThrownBy(() -> repositorio.crearActivoSiNoExiste("Usuario existente", "otro@example.org", HASH))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Conflicto de clave única al crear el administrador semilla")
+                    .hasNoCause();
+
+            assertThat(jdbc.queryForMap("SELECT * FROM usuario")).isEqualTo(original);
+        } finally {
+            jdbc.execute("DROP INDEX usuario_nombre_prueba");
+        }
     }
 
     @Test

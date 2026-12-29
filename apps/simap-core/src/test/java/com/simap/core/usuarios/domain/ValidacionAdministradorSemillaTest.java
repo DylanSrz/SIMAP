@@ -1,9 +1,13 @@
 package com.simap.core.usuarios.domain;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.Locale;
 
 import java.nio.charset.StandardCharsets;
 
@@ -21,6 +25,24 @@ class ValidacionAdministradorSemillaTest {
     @Test
     void aceptaDatosValidos() {
         assertDoesNotThrow(() -> ValidacionAdministradorSemilla.validar(NOMBRE, CORREO, "AdminSimap123!"));
+    }
+
+    @Test
+    @ResourceLock(Resources.LOCALE)
+    void normalizaElCorreoIndependientementeDeLaRegionDelSistema() {
+        Locale original = Locale.getDefault();
+        Locale visualizacion = Locale.getDefault(Locale.Category.DISPLAY);
+        Locale formato = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+
+            assertEquals("iris@example.org", NormalizacionCorreo.normalizar("IrIS@EXAMPLE.Org"));
+            assertEquals("iris@example.org", NormalizacionCorreo.normalizar("iris@example.org"));
+        } finally {
+            Locale.setDefault(original);
+            Locale.setDefault(Locale.Category.DISPLAY, visualizacion);
+            Locale.setDefault(Locale.Category.FORMAT, formato);
+        }
     }
 
     @ParameterizedTest(name = "[{index}]")

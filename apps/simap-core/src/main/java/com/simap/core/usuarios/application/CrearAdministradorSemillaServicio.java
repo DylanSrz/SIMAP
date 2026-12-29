@@ -1,5 +1,6 @@
 package com.simap.core.usuarios.application;
 
+import com.simap.core.usuarios.domain.NormalizacionCorreo;
 import com.simap.core.usuarios.domain.ValidacionAdministradorSemilla;
 
 public class CrearAdministradorSemillaServicio implements CrearAdministradorSemilla {
@@ -20,8 +21,9 @@ public class CrearAdministradorSemillaServicio implements CrearAdministradorSemi
             return;
         }
 
-        ValidacionAdministradorSemilla.validar(nombreCompleto, correo, contrasena);
+        String correoNormalizado = NormalizacionCorreo.normalizar(correo);
+        ValidacionAdministradorSemilla.validar(nombreCompleto, correoNormalizado, contrasena);
         String contrasenaHash = generadorHash.generar(contrasena);
-        repositorio.crearActivoSiNoExiste(nombreCompleto, correo, contrasenaHash);
+        repositorio.crearActivoSiNoExiste(nombreCompleto, correoNormalizado, contrasenaHash);
     }
 }
