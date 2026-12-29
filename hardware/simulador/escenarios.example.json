@@ -1,0 +1,60 @@
+{
+  "intervaloSegundos": 5,
+  "motores": [
+    {
+      "codigoMotor": "MOT-001",
+      "deviceId": "sim-mot-001",
+      "escenario": "normal",
+      "temperatura": {
+        "habilitada": true,
+        "base": 54.0,
+        "pendiente": 0.0,
+        "ruido": 1.2
+      },
+      "humedad": {
+        "habilitada": true,
+        "base": 48.0,
+        "pendiente": 0.0,
+        "ruido": 2.0
+      }
+    },
+    {
+      "codigoMotor": "MOT-002",
+      "deviceId": "sim-mot-002",
+      "escenario": "degradacion",
+      "temperatura": {
+        "habilitada": true,
+        "base": 62.0,
+        "pendiente": 2.5,
+        "objetivo": 88.0,
+        "ruido": 0.8
+      },
+      "humedad": {
+        "habilitada": true,
+        "base": 56.0,
+        "pendiente": 1.5,
+        "objetivo": 82.0,
+        "ruido": 1.0
+      }
+    },
+    {
+      "codigoMotor": "MOT-003",
+      "deviceId": "sim-mot-003",
+      "escenario": "falla",
+      "temperatura": {
+        "habilitada": true,
+        "base": 96.0,
+        "pendiente": 1.5,
+        "objetivo": 115.0,
+        "ruido": 1.8
+      },
+      "humedad": {
+        "habilitada": true,
+        "base": 86.0,
+        "pendiente": 0.8,
+        "objetivo": 95.0,
+        "ruido": 1.5
+      }
+    }
+  ]
+}
