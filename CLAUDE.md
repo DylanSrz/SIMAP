@@ -60,7 +60,7 @@ El auditor de señales MQTT propuesto en el ADR 0005 se descartó el 16 de dicie
 | Base de datos | PostgreSQL (JSONB para campos variables y auditoría) | `infra` |
 | Archivos | S3 (PDF, facturas, notas de voz) | — |
 | Correo | Amazon SES | — |
-| Nube | AWS: Amplify Hosting (frontend), EC2 con Docker Compose (microservicios, RabbitMQ, Mosquitto), RDS, S3, SES | `infra` |
+| Nube | AWS: Amplify Hosting (frontend), EC2 con Docker Compose (microservicios, RabbitMQ, Mosquitto), una segunda EC2 solo para QVAC, RDS, S3, SES | `infra` |
 
 Decisiones registradas en `docs/adr/`:
 - `0001`: hexagonal con dos servicios (reemplazada por `0003` en topología; se conserva hexagonal por servicio).
@@ -158,7 +158,7 @@ Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Doc
 - El asistente del técnico envía al modelo solo la pregunta, datos de la máquina y los índices de sus manuales; responde con documento y página. Nunca se envía un PDF completo.
 - El **servicio auditor de IA** valida calidad y regresiones con **Promptfoo** y registra trazas, tokens, modelo, latencia y usuario con **Langfuse** (complementando el registro de consumo en `ai_usage`). Timeout y respuesta de respaldo si la inferencia falla.
 - El semáforo no usa IA: es un cálculo determinista.
-- QVAC corre los modelos en la propia infraestructura y expone una API compatible con OpenAI; hay que dimensionar CPU y RAM del servidor según el modelo elegido (ver "Por decidir").
+- QVAC corre los modelos en la propia infraestructura y expone una API compatible con OpenAI; usa **Whisper Small Q8** (voz) y **Qwen3 1.7B Q4** (LLM) en una instancia `m7i-flex.large` propia. Mediciones y límites en `infra/README.md`, sección "QVAC en AWS".
 
 ## Convenciones de trabajo
 
@@ -193,7 +193,6 @@ Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Doc
 ## Por decidir
 
 - Carpeta definitiva de cada servicio nuevo en `apps/` (propuestas en la tabla de arquitectura).
-- Dónde corre QVAC: qué modelo, cuánta RAM necesita y si cabe en la instancia de AWS; si no, cómo se ejecuta en la demo.
 - Idioma de los identificadores del código (el modelo de datos está en español).
 
 ## Registro de decisiones del equipo
@@ -212,3 +211,4 @@ Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Doc
 | 17 dic | Modelo de datos relacional en 3FN (39 tablas en 3 esquemas: `public`, `auditoria` y `notificaciones`), criterio de 25 enums frente a 12 catálogos y DDL separado para `simap-core` y `simap-notifications` | `docs/datos/modelo-datos.md`, PR #91, Notion |
 | 26 dic | Crear el administrador semilla durante el arranque de `simap-core`, después de Flyway. | [Decisión en la PR #99](https://github.com/DylanSrz/SIMAP/pull/99#issuecomment-8095432373) · [Issue #100](https://github.com/DylanSrz/SIMAP/issues/100) · [PR #103](https://github.com/DylanSrz/SIMAP/pull/103) |
 | 29 dic | Aceptar para el MVP la política de contraseñas del administrador semilla. | [Revisión de la PR #103](https://github.com/DylanSrz/SIMAP/pull/103#pullrequestreview-6545335666) · [Reglas en el README](apps/simap-core/README.md#administrador-semilla) |
+| 29 dic | QVAC corre en una segunda instancia `m7i-flex.large`, separada de los demás servicios, con Whisper Small Q8 y Qwen3 1.7B Q4. Si falla, el operador escribe el reporte (regla 10) | `infra/README.md`, issue #50, Notion |

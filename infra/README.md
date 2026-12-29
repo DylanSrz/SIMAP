@@ -77,14 +77,49 @@ Mosquitto acepta conexiones sin usuario solo en local (`mosquitto/mosquitto.conf
 ## Despliegue en AWS
 
 - AWS Amplify Hosting: frontend en Angular, desplegado desde `main`
-- EC2 con Docker Compose: los 5 microservicios (`simap-core`, `simap-notifications`, receptor de eventos RabbitMQ, servicio de IA con QVAC y auditor de IA con Promptfoo/Langfuse), RabbitMQ y el broker MQTT (Mosquitto)
+- EC2 con Docker Compose: los 5 microservicios (`simap-core`, `simap-notifications`, receptor de eventos RabbitMQ, servicio de IA y auditor de IA con Promptfoo/Langfuse), RabbitMQ y el broker MQTT (Mosquitto)
+- Una segunda EC2 solo para el servidor de QVAC (ver [QVAC en AWS](#qvac-en-aws))
 - RDS PostgreSQL, S3 para PDF, facturas y notas de voz, SES para correo
 - GitHub Actions despliega en cada merge a `main`
 
 Puntos a resolver en el Sprint 1:
 
 - La API debe responder por HTTPS (por ejemplo, Caddy con Let's Encrypt o un balanceador con ACM): el navegador bloquea llamadas HTTP desde la página de Amplify, que es HTTPS.
-- QVAC y Langfuse necesitan más CPU y RAM que el resto; hay que medirlos y elegir el tamaño de la instancia antes de desplegarlos.
+- Langfuse necesita más CPU y RAM que el resto; hay que medirlo antes de desplegarlo. QVAC ya está medido (ver [QVAC en AWS](#qvac-en-aws)).
+
+### QVAC en AWS
+
+Decisión del 29 de diciembre de 2026 (issue #50): QVAC corre en una instancia **`m7i-flex.large` propia** (2 vCPU, 8 GB, sin GPU), con **Whisper Small Q8** para la voz y **Qwen3 1.7B Q4** para generar el JSON.
+
+Mediciones en esa instancia, sin otros servicios encendidos, con una nota real de 60 segundos en español:
+
+| Modelos | RAM del proceso | Voz a texto | Texto a JSON | Total |
+| --- | --- | --- | --- | --- |
+| **Whisper Small + Qwen3 1.7B, campos cortos** | 2.3 GiB | 12 s | 19 s | **31 s** |
+| Whisper Small + Qwen3 1.7B | 2.3 GiB | 12 s | 36 s | 48 s |
+| Whisper Small + Qwen3 4B | 3.8 GiB | 12 s | 48 s | 60 s |
+
+"Campos cortos" es el mismo esquema JSON con `maxLength` en los textos y menos elementos en la lista.
+
+- **Por qué va aparte:** la RAM alcanza, pero QVAC ocupa las 2 vCPU al 100 % mientras procesa una nota y frenaría a los demás servicios.
+- **Por qué no Qwen3 4B:** redacta mejor, pero tarda 48 s y `simap-ai` corta a los 30 s (`QVAC_TIMEOUT_SECONDS`).
+- **Red:** `simap-ai` llama a QVAC por la IP privada con `QVAC_BASE_URL`. El puerto 11435 solo se abre al grupo de seguridad de la instancia principal, nunca a internet, y QVAC arranca con clave (`--api-key-file`), la misma de `QVAC_API_KEY`.
+- **Costo:** 0.096 USD por hora, más disco e IP pública. Se enciende solo para pruebas y para la demo, con tiempo para cargar los modelos antes de usarla.
+- **Si QVAC falla o está apagado:** el operador escribe el reporte (regla 10).
+
+Modelos evaluados antes de medir en AWS. El WER es el porcentaje de palabras distintas frente al guion leído (menos es mejor), con una grabación real:
+
+| Modelo | Uso | Resultado |
+| --- | --- | --- |
+| **Whisper Small Q8** | Voz | WER 3.1 %, acertó todas las cifras |
+| Whisper Large v3 Turbo | Voz | WER 3.1 %, con casi el triple de RAM estimada |
+| Whisper Base Q8 | Voz | WER 12.3 %, perdió una cifra de corriente |
+| Parakeet TDT v3 Q8 | Voz | WER 22.8 %, mezcló inglés y omitió una frase |
+| **Qwen3 1.7B Q4** | LLM | Severidad esperada en 4 de 4 notas; inventó un síntoma en una |
+| Qwen3 4B Q4 | LLM | Severidad esperada en 4 de 4 notas; muy lento en AWS |
+| Llama 3.2 1B Q4 | LLM | Severidad esperada en 1 de 4 notas |
+
+Límites de la medición: una sola voz y cuatro notas de prueba. La severidad sugerida cambió entre ejecuciones, así que siempre la confirma una persona (regla 12).
 
 ### Cuenta de AWS
 
