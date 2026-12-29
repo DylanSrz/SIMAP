@@ -1,0 +1,187 @@
+package com.simap.core.usuarios.infrastructure;
+
+import com.simap.core.usuarios.application.RepositorioAdministradorSemilla;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+
+@Testcontainers
+// Usamos un aislamiento distinto para detectar si el adaptador deja de aplicar READ COMMITTED.
+@JdbcTest(properties = {
+        "spring.datasource.hikari.transaction-isolation=TRANSACTION_REPEATABLE_READ",
+        "spring.datasource.hikari.connection-init-sql=SET lock_timeout = '15s'"
+})
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+@Import(RepositorioAdministradorSemillaJdbc.class)
+class RepositorioAdministradorSemillaJdbcTest {
+
+    // Las pruebas confirman transacciones y alteran el catálogo de roles en una base exclusiva.
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    private static final String NOMBRE = "María D'Ávila";
+    private static final String CORREO = "maria@example.org";
+    private static final String HASH = "hash-ficticio";
+
+    @Autowired
+    private RepositorioAdministradorSemilla repositorio;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private TransactionTemplate transaccion;
+
+    @AfterEach
+    void limpiarUsuarios() {
+        jdbc.update("DELETE FROM usuario");
+    }
+
+    @Test
+    void elRolPorSiSoloNoCuentaComoAdministrador() {
+        assertThat(repositorio.existeAdministrador()).isFalse();
+    }
+
+    @Test
+    void reconoceAlAdministradorInactivoConOtroCorreoYConservaSusDatos() {
+        insertarUsuarioInactivo("ADMINISTRADOR", "otro@example.org");
+        var original = jdbc.queryForMap("SELECT * FROM usuario");
+
+        assertThat(repositorio.existeAdministrador()).isTrue();
+        repositorio.crearActivoSiNoExiste(NOMBRE, CORREO, HASH);
+
+        assertThat(jdbc.queryForMap("SELECT * FROM usuario")).isEqualTo(original);
+    }
+
+    @Test
+    void creaAlAdministradorActivoConElHashYLaFechaDeActivacion() {
+        repositorio.crearActivoSiNoExiste(NOMBRE, CORREO, HASH);
+
+        assertThat(repositorio.existeAdministrador()).isTrue();
+        var usuario = jdbc.queryForMap("""
+                SELECT r.nombre AS rol, u.nombre_completo, u.correo, u.contrasena_hash, u.activo, u.activado_en
+                FROM usuario u JOIN rol r ON r.id = u.rol_id
+                """);
+        assertThat(usuario).containsEntry("rol", "ADMINISTRADOR")
+                .containsEntry("nombre_completo", NOMBRE)
+                .containsEntry("correo", CORREO)
+                .containsEntry("contrasena_hash", HASH)
+                .containsEntry("activo", true);
+        assertThat(usuario.get("activado_en")).isNotNull();
+    }
+
+    @Test
+    void unaSegundaCreacionConservaLaFilaOriginal() {
+        repositorio.crearActivoSiNoExiste(NOMBRE, CORREO, HASH);
+        var original = jdbc.queryForMap("SELECT * FROM usuario");
+
+        repositorio.crearActivoSiNoExiste("Otra persona", "otro@example.org", "otro-hash");
+
+        assertThat(jdbc.queryForMap("SELECT * FROM usuario")).isEqualTo(original);
+    }
+
+    @Test
+    void fallaSiFaltaElRolAdministrador() {
+        jdbc.update("UPDATE rol SET nombre = 'ROL_TEMPORAL' WHERE nombre = 'ADMINISTRADOR'");
+        try {
+            assertThatThrownBy(() -> repositorio.crearActivoSiNoExiste(NOMBRE, CORREO, HASH))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("Falta el rol ADMINISTRADOR")
+                    .hasNoCause();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM usuario", Long.class)).isZero();
+        } finally {
+            jdbc.update("UPDATE rol SET nombre = 'ADMINISTRADOR' WHERE nombre = 'ROL_TEMPORAL'");
+        }
+    }
+
+    @Test
+    void propagaElConflictoDeCorreoSinExponerLosDatosNiModificarAlOperador() {
+        insertarUsuarioInactivo("OPERADOR", CORREO);
+        var original = jdbc.queryForMap("SELECT * FROM usuario");
+
+        assertThat(repositorio.existeAdministrador()).isFalse();
+        assertThatThrownBy(() -> repositorio.crearActivoSiNoExiste(NOMBRE, CORREO, HASH))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Conflicto de clave única")
+                .hasMessageNotContaining(CORREO)
+                .hasMessageNotContaining(HASH)
+                .hasNoCause();
+
+        assertThat(jdbc.queryForMap("SELECT * FROM usuario")).isEqualTo(original);
+    }
+
+    @Test
+    void dosArranquesConCorreosDistintosCreanUnSoloAdministrador() throws Exception {
+        var ejecutor = Executors.newFixedThreadPool(2);
+        try {
+            var operaciones = transaccion.execute(estado -> {
+                // SHARE permite leer y detiene el primer INSERT mientras el otro arranque espera por el rol.
+                jdbc.execute("LOCK TABLE usuario IN SHARE MODE");
+                var primera = ejecutor.submit(() -> repositorio.crearActivoSiNoExiste(NOMBRE, CORREO, HASH));
+                var segunda = ejecutor.submit(() ->
+                        repositorio.crearActivoSiNoExiste("Otra persona", "otro@example.org", "otro-hash"));
+
+                // La cadena de bloqueos confirma que ambas conexiones están compitiendo antes de liberar la tabla.
+                await().atMost(Duration.ofSeconds(8)).until(this::hayDosArranquesEnEspera);
+                return List.of(primera, segunda);
+            });
+
+            for (var operacion : operaciones) {
+                operacion.get(10, TimeUnit.SECONDS);
+            }
+        } finally {
+            ejecutor.shutdownNow();
+            assertThat(ejecutor.awaitTermination(20, TimeUnit.SECONDS)).isTrue();
+        }
+
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM usuario u
+                JOIN rol r ON r.id = u.rol_id
+                WHERE r.nombre = 'ADMINISTRADOR'
+                """, Long.class)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT correo FROM usuario", String.class))
+                .isIn(CORREO, "otro@example.org");
+        assertThat(repositorio.existeAdministrador()).isTrue();
+    }
+
+    private boolean hayDosArranquesEnEspera() {
+        return jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_locks insercion
+                    JOIN pg_stat_activity espera ON insercion.pid = ANY(pg_blocking_pids(espera.pid))
+                    WHERE insercion.relation = 'usuario'::regclass
+                      AND insercion.mode = 'RowExclusiveLock' AND NOT insercion.granted
+                      AND espera.datname = current_database()
+                )
+                """, Boolean.class);
+    }
+
+    private void insertarUsuarioInactivo(String rol, String correo) {
+        jdbc.update("""
+                INSERT INTO usuario (rol_id, nombre_completo, correo, activo)
+                SELECT id, 'Usuario existente', ?, FALSE FROM rol WHERE nombre = ?
+                """, correo, rol);
+    }
+}
