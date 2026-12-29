@@ -1,6 +1,7 @@
 package com.simap.core.lecturas.infrastructure;
 
 import com.simap.core.lecturas.application.ConsultarLecturasRecientes;
+import com.simap.core.lecturas.domain.LecturaRegistrada;
 import com.simap.core.lecturas.domain.LecturaSensor;
 import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.context.annotation.Profile;
@@ -24,7 +25,7 @@ class LecturasDemoController {
     }
 
     @GetMapping(value = "/api/v1/lecturas/recientes", produces = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(summary = "Lista las lecturas MQTT recientes recibidas en memoria (solo desarrollo)")
+    @Operation(summary = "Lista las lecturas MQTT recientes guardadas en PostgreSQL (solo desarrollo)")
     List<LecturaRespuesta> listarRecientes() {
         return consulta.listar().stream()
                 .map(LecturaRespuesta::desde)
@@ -39,9 +40,11 @@ class LecturasDemoController {
             Instant registradoEn,
             Instant recibidoEn,
             String origen,
+            boolean fueraDeRango,
             Map<String, Object> extra) {
 
-        static LecturaRespuesta desde(LecturaSensor lectura) {
+        static LecturaRespuesta desde(LecturaRegistrada registrada) {
+            LecturaSensor lectura = registrada.lectura();
             return new LecturaRespuesta(
                     lectura.deviceId(),
                     lectura.codigoMotor(),
@@ -50,6 +53,7 @@ class LecturasDemoController {
                     lectura.registradoEn(),
                     lectura.recibidoEn(),
                     lectura.origen().name(),
+                    registrada.fueraDeRango(),
                     lectura.extra());
         }
     }

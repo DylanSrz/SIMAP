@@ -7,8 +7,12 @@ import com.simap.core.lecturas.domain.LecturaSensor;
 import com.simap.core.lecturas.domain.OrigenLectura;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.integration.mqtt.support.MqttHeaders;
 import org.springframework.messaging.Message;
+import org.springframework.transaction.TransactionException;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -66,19 +70,60 @@ class ConsumidorMqttLecturas {
             return;
         }
 
-        var resultado = procesarLectura.procesar(codigoEnTopico.get(), lectura);
-        switch (resultado.estado()) {
-            case ACEPTADA -> LOG.info(
-                    "Lectura MQTT recibida [topico={}, deviceId={}, codigoMotor={}, tempC={}, humPct={}, origen={}, registradoEn={}]",
+        ProcesarLecturaMqtt.Resultado resultado;
+        try {
+            resultado = procesarLectura.procesar(codigoEnTopico.get(), lectura);
+        } catch (DataAccessResourceFailureException | TransientDataAccessException | TransactionException ex) {
+            LOG.error(
+                    "Error temporal de base de datos al procesar lectura MQTT [topico={}, deviceId={}, codigoMotor={}, registradoEn={}]; se propaga para evitar confirmación silenciosa",
                     topico,
                     lectura.deviceId(),
                     lectura.codigoMotor(),
-                    lectura.temperaturaC(),
-                    lectura.humedadRelativaPct(),
-                    lectura.origen(),
-                    lectura.registradoEn());
+                    lectura.registradoEn(),
+                    ex);
+            throw ex;
+        } catch (DataIntegrityViolationException ex) {
+            LOG.error(
+                    "Lectura MQTT descartada por violación de integridad [topico={}, deviceId={}, codigoMotor={}, registradoEn={}]: {}",
+                    topico,
+                    lectura.deviceId(),
+                    lectura.codigoMotor(),
+                    lectura.registradoEn(),
+                    ex.getMostSpecificCause().getMessage());
+            return;
+        }
+
+        switch (resultado.estado()) {
+            case ACEPTADA -> {
+                if (resultado.fueraDeRango()) {
+                    LOG.warn(
+                            "Lectura MQTT fuera de rango guardada [topico={}, deviceId={}, codigoMotor={}, tempC={}, humPct={}, origen={}, registradoEn={}]",
+                            topico,
+                            lectura.deviceId(),
+                            lectura.codigoMotor(),
+                            lectura.temperaturaC(),
+                            lectura.humedadRelativaPct(),
+                            lectura.origen(),
+                            lectura.registradoEn());
+                } else {
+                    LOG.info(
+                            "Lectura MQTT guardada [topico={}, deviceId={}, codigoMotor={}, tempC={}, humPct={}, origen={}, registradoEn={}]",
+                            topico,
+                            lectura.deviceId(),
+                            lectura.codigoMotor(),
+                            lectura.temperaturaC(),
+                            lectura.humedadRelativaPct(),
+                            lectura.origen(),
+                            lectura.registradoEn());
+                }
+            }
             case DUPLICADA -> LOG.info("Lectura MQTT duplicada ignorada en [{}]: {}", topico, resultado.detalle());
-            case RECHAZADA_TOPICO_INCONSISTENTE -> LOG.warn("Lectura MQTT rechazada en [{}]: {}", topico, resultado.detalle());
+            case RECHAZADA_TOPICO_INCONSISTENTE,
+                    RECHAZADA_MAQUINA_DESCONOCIDA,
+                    RECHAZADA_MAQUINA_NO_OPERATIVA,
+                    RECHAZADA_DISPOSITIVO_INCONSISTENTE,
+                    RECHAZADA_DISPOSITIVO_INACTIVO ->
+                    LOG.warn("Lectura MQTT descartada en [{}]: {}", topico, resultado.detalle());
         }
     }
 
