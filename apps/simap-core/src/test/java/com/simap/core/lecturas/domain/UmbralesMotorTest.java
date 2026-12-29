@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,6 +29,8 @@ class UmbralesMotorTest {
         var umbrales = new UmbralesMotor(new BigDecimal("70.00"), new BigDecimal("85.00"), new BigDecimal("80.00"));
 
         assertFalse(umbrales.estaFueraDeRango(lectura("70.00", "80.00")));
+        assertFalse(umbrales.estaFueraDeRango(lectura("70.001", "80.004")));
+        assertTrue(umbrales.estaFueraDeRango(lectura("70.005", "50.00")));
         assertTrue(umbrales.estaFueraDeRango(lectura("70.01", "50.00")));
         assertTrue(umbrales.superaTemperaturaAlerta(new BigDecimal("70.01")));
         assertFalse(umbrales.superaTemperaturaCritica(new BigDecimal("85.00")));
@@ -70,6 +73,21 @@ class UmbralesMotorTest {
                 new UmbralesMotor(new BigDecimal("70.00"), new BigDecimal("70.00"), null));
         assertThrows(IllegalArgumentException.class, () ->
                 new UmbralesMotor(new BigDecimal("75.00"), new BigDecimal("70.00"), null));
+    }
+
+    @Test
+    void rechazaUmbralesConMasDeDosDecimalesSignificativosYAceptaCerosALaDerecha() {
+        assertThrows(IllegalArgumentException.class, () ->
+                new UmbralesMotor(new BigDecimal("70.001"), new BigDecimal("70.004"), null));
+        assertThrows(IllegalArgumentException.class, () ->
+                new UmbralesMotor(new BigDecimal("70.00"), new BigDecimal("85.005"), null));
+        assertThrows(IllegalArgumentException.class, () ->
+                new UmbralesMotor(null, null, new BigDecimal("75.123")));
+
+        var conCeros = new UmbralesMotor(new BigDecimal("70.000"), new BigDecimal("85"), new BigDecimal("75.500"));
+        assertEquals(new BigDecimal("70.00"), conCeros.temperaturaAlertaC());
+        assertEquals(new BigDecimal("85.00"), conCeros.temperaturaCriticaC());
+        assertEquals(new BigDecimal("75.50"), conCeros.humedadMaximaPct());
     }
 
     @ParameterizedTest

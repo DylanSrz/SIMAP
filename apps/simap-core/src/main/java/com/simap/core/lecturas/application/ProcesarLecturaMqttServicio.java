@@ -48,6 +48,12 @@ public class ProcesarLecturaMqttServicio implements ProcesarLecturaMqtt {
                     Estado.RECHAZADA_MAQUINA_DESCONOCIDA,
                     "No existe una máquina registrada con código interno " + lectura.codigoMotor());
         }
+        if (!maquina.puedeRecibirLecturas()) {
+            return new Resultado(
+                    Estado.RECHAZADA_MAQUINA_NO_OPERATIVA,
+                    "La máquina " + maquina.codigoInterno() + " está en estado " + maquina.estado()
+                            + " y no admite lecturas");
+        }
 
         DispositivoIot dispositivo = repositorioDispositivos.buscarPorIdentificador(lectura.deviceId())
                 .orElseGet(() -> repositorioDispositivos.registrarSiNoExiste(

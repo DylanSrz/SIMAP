@@ -2,6 +2,7 @@ package com.simap.core.lecturas.application;
 
 import com.simap.core.lecturas.domain.DispositivoIot;
 import com.simap.core.lecturas.domain.EstadoDispositivoIot;
+import com.simap.core.lecturas.domain.EstadoMaquina;
 import com.simap.core.lecturas.domain.LecturaRegistrada;
 import com.simap.core.lecturas.domain.LecturaSensor;
 import com.simap.core.lecturas.domain.MaquinaMonitoreada;
@@ -10,6 +11,7 @@ import com.simap.core.lecturas.domain.UmbralesMotor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -48,8 +50,8 @@ class ProcesarLecturaMqttServicioTest {
     }
 
     @Test
-    void aceptaYRegistraLecturaValidaParaMaquinaConocidaSinUmbrales() {
-        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", UmbralesMotor.SIN_UMBRALES));
+    void aceptaYRegistraLecturaValidaParaMaquinaActivaSinUmbrales() {
+        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
         var lectura = lectura("esp32-mot-001", "MOT-001", "68.4", "54.2", T1);
 
         var resultado = servicio.procesar("MOT-001", lectura);
@@ -63,11 +65,34 @@ class ProcesarLecturaMqttServicioTest {
     }
 
     @Test
+    void aceptaLecturaParaMaquinaEnMantenimiento() {
+        maquinas.registrar(
+                new MaquinaMonitoreada(1L, "MOT-001", EstadoMaquina.EN_MANTENIMIENTO, UmbralesMotor.SIN_UMBRALES));
+
+        var resultado = servicio.procesar("MOT-001", lectura("esp32-mot-001", "MOT-001", "40.0", "50.0", T1));
+
+        assertEquals(ProcesarLecturaMqtt.Estado.ACEPTADA, resultado.estado());
+        assertEquals(1, lecturas.guardadas.size());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = EstadoMaquina.class, names = {"PENDIENTE_ACTIVACION", "FUERA_DE_SERVICIO"})
+    void rechazaLecturaDeMaquinaNoOperativaSinRegistrarDispositivo(EstadoMaquina estadoNoOperativo) {
+        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", estadoNoOperativo, UmbralesMotor.SIN_UMBRALES));
+
+        var resultado = servicio.procesar("MOT-001", lectura("esp32-mot-001", "MOT-001", "40.0", "50.0", T1));
+
+        assertEquals(ProcesarLecturaMqtt.Estado.RECHAZADA_MAQUINA_NO_OPERATIVA, resultado.estado());
+        assertTrue(lecturas.guardadas.isEmpty());
+        assertTrue(dispositivos.porIdentificador.isEmpty());
+    }
+
+    @Test
     void marcaLecturaFueraDeRangoCuandoSuperaUmbralesDeLaMaquina() {
         var umbrales = new UmbralesMotor(new BigDecimal("70.00"), new BigDecimal("85.00"), new BigDecimal("75.00"));
-        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", umbrales));
+        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", EstadoMaquina.ACTIVA, umbrales));
 
-        var normal = servicio.procesar("MOT-001", lectura("esp32-mot-001", "MOT-001", "70.00", "75.00", T1));
+        var normal = servicio.procesar("MOT-001", lectura("esp32-mot-001", "MOT-001", "70.001", "75.004", T1));
         var alertaTemp = servicio.procesar("MOT-001", lectura("esp32-mot-001", "MOT-001", "72.50", "50.00", T2));
         var alertaHum = servicio.procesar("MOT-001", lectura("esp32-mot-001", "MOT-001", "55.00", "80.00", T2.plusSeconds(5)));
 
@@ -97,8 +122,8 @@ class ProcesarLecturaMqttServicioTest {
 
     @Test
     void rechazaSiElDispositivoPerteneceAOtraMaquina() {
-        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", UmbralesMotor.SIN_UMBRALES));
-        maquinas.registrar(new MaquinaMonitoreada(2L, "MOT-002", UmbralesMotor.SIN_UMBRALES));
+        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
+        maquinas.registrar(new MaquinaMonitoreada(2L, "MOT-002", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
         dispositivos.precargar(new DispositivoIot(10L, 2L, "esp32-mot-002", EstadoDispositivoIot.ACTIVO));
 
         var resultado = servicio.procesar("MOT-001", lectura("esp32-mot-002", "MOT-001", "35.0", "50.0", T1));
@@ -109,7 +134,7 @@ class ProcesarLecturaMqttServicioTest {
 
     @Test
     void rechazaSiElDispositivoEstaInactivo() {
-        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", UmbralesMotor.SIN_UMBRALES));
+        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
         dispositivos.precargar(new DispositivoIot(10L, 1L, "esp32-mot-001", EstadoDispositivoIot.INACTIVO));
 
         var resultado = servicio.procesar("MOT-001", lectura("esp32-mot-001", "MOT-001", "35.0", "50.0", T1));
@@ -120,7 +145,7 @@ class ProcesarLecturaMqttServicioTest {
 
     @Test
     void aceptaLecturaDeDispositivoDesconectadoYActualizaSuActividad() {
-        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", UmbralesMotor.SIN_UMBRALES));
+        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
         dispositivos.precargar(new DispositivoIot(10L, 1L, "esp32-mot-001", EstadoDispositivoIot.DESCONECTADO));
 
         var resultado = servicio.procesar("MOT-001", lectura("esp32-mot-001", "MOT-001", "35.0", "50.0", T1));
@@ -132,7 +157,7 @@ class ProcesarLecturaMqttServicioTest {
 
     @Test
     void ignoraReentregaDuplicadaDeQos1() {
-        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", UmbralesMotor.SIN_UMBRALES));
+        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
         var lectura = lectura("esp32-mot-001", "MOT-001", "28.5", "61.0", T1);
 
         var primero = servicio.procesar("MOT-001", lectura);
@@ -145,7 +170,7 @@ class ProcesarLecturaMqttServicioTest {
 
     @Test
     void aceptaLecturasDelMismoDispositivoConDistintoTimestamp() {
-        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", UmbralesMotor.SIN_UMBRALES));
+        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
 
         assertEquals(ProcesarLecturaMqtt.Estado.ACEPTADA,
                 servicio.procesar("MOT-001", lectura("esp32-mot-001", "MOT-001", "28.5", "61.0", T1)).estado());
@@ -158,7 +183,7 @@ class ProcesarLecturaMqttServicioTest {
     @NullAndEmptySource
     @ValueSource(strings = {"MOT-999", "mot-001"})
     void rechazaLecturaSiCodigoDelTopicoNoCoincide(String codigoTopico) {
-        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", UmbralesMotor.SIN_UMBRALES));
+        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
         var lectura = lectura("esp32-mot-001", "MOT-001", "28.5", "61.0", T1);
 
         var resultado = servicio.procesar(codigoTopico, lectura);
@@ -214,7 +239,7 @@ class ProcesarLecturaMqttServicioTest {
             if (actual == null) {
                 return Optional.empty();
             }
-            var actualizada = new MaquinaMonitoreada(actual.id(), actual.codigoInterno(), umbrales);
+            var actualizada = new MaquinaMonitoreada(actual.id(), actual.codigoInterno(), actual.estado(), umbrales);
             porCodigo.put(codigoInterno, actualizada);
             return Optional.of(actualizada);
         }

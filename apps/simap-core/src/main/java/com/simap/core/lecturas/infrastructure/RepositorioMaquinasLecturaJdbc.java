@@ -1,6 +1,7 @@
 package com.simap.core.lecturas.infrastructure;
 
 import com.simap.core.lecturas.application.RepositorioMaquinasLectura;
+import com.simap.core.lecturas.domain.EstadoMaquina;
 import com.simap.core.lecturas.domain.MaquinaMonitoreada;
 import com.simap.core.lecturas.domain.UmbralesMotor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,6 +15,7 @@ class RepositorioMaquinasLecturaJdbc implements RepositorioMaquinasLectura {
     private static final String SQL_BUSCAR_POR_CODIGO = """
             SELECT id,
                    codigo_interno,
+                   estado,
                    umbral_temp_alerta_c,
                    umbral_temp_critica_c,
                    umbral_humedad_max_pct
@@ -30,6 +32,7 @@ class RepositorioMaquinasLecturaJdbc implements RepositorioMaquinasLectura {
             WHERE codigo_interno = ?
             RETURNING id,
                       codigo_interno,
+                      estado,
                       umbral_temp_alerta_c,
                       umbral_temp_critica_c,
                       umbral_humedad_max_pct
@@ -38,6 +41,7 @@ class RepositorioMaquinasLecturaJdbc implements RepositorioMaquinasLectura {
     private static final RowMapper<MaquinaMonitoreada> MAPPER = (rs, rowNum) -> new MaquinaMonitoreada(
             rs.getLong("id"),
             rs.getString("codigo_interno"),
+            EstadoMaquina.valueOf(rs.getString("estado")),
             new UmbralesMotor(
                     rs.getBigDecimal("umbral_temp_alerta_c"),
                     rs.getBigDecimal("umbral_temp_critica_c"),

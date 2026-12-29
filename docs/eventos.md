@@ -40,6 +40,10 @@ Las lecturas llegan por MQTT (broker Eclipse Mosquitto) directamente a `simap-co
 - **Tópico LWT opcional (conectividad):** `simap/dispositivos/<deviceId>/estado` (payload `"online"` o `"offline"`, mensaje retenido) para actualizar `dispositivo_iot.estado` y `ultima_conexion_en`.
 - **Idempotencia:** `simap-core` controla reentregas de QoS 1 por el par `(deviceId, timestamp)` (`UNIQUE (dispositivo_iot_id, registrado_en)`).
 - **Marca de tiempo:** formato ISO-8601 en UTC (`timestamp`). Si el ESP32 no cuenta con sincronización NTP al enviar, `simap-core` utiliza la marca temporal de recepción del servidor (`recibido_en`).
+- **Estados de máquina admitidos:** solo se persisten lecturas de máquinas en estado `ACTIVA` o `EN_MANTENIMIENTO`. Las lecturas de máquinas desconocidas, `PENDIENTE_ACTIVACION` o `FUERA_DE_SERVICIO` se descartan y quedan registradas en log (`WARN`).
+- **Política de alta de dispositivos (`dispositivo_iot`):** en el MVP, al llegar la primera lectura válida de un `deviceId` no registrado para una máquina operativa conocida, `simap-core` registra automáticamente el dispositivo en `dispositivo_iot` vinculado a esa máquina y deja traza `INFO` en el log. Una vez asociado, si ese mismo `deviceId` intenta publicar para otra máquina o pasa a estado `INACTIVO`, sus lecturas se descartan con `WARN` (una reasignación física o corrección de firmware mal configurado requiere actualizar `dispositivo_iot`).
+- **Precisión numérica y límites de esquema:** `deviceId` admite máximo 100 caracteres y `codigoMotor` máximo 50. `temperaturaC` y `humedadRelativaPct` se normalizan a 2 decimales (`HALF_UP`) antes de evaluar umbrales y persistir en `lectura_sensor`, manteniendo consistencia exacta entre el valor almacenado y `fuera_de_rango`.
+- **Errores de ingesta vs. persistencia:** mensajes inválidos, tópicos inconsistentes o violaciones de integridad se descartan con log; los fallos temporales de conexión o transacción con PostgreSQL se registran con `deviceId` y `registradoEn` y se propagan en lugar de confirmarse silenciosamente.
 
 ### Formato del payload JSON (lecturas)
 

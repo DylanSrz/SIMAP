@@ -45,7 +45,10 @@ class ArquitecturaTest {
     @Test
     void lecturasNoDependeDeRabbitMqSegunAdr0007() {
         noClasses().that().resideInAPackage("com.simap.core.lecturas..")
-                .should().dependOnClassesThat().resideInAnyPackage("org.springframework.amqp..", "com.rabbitmq..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.springframework.amqp..",
+                        "org.springframework.integration.amqp..",
+                        "com.rabbitmq..")
                 .check(PRODUCCION);
     }
 }

@@ -37,28 +37,47 @@ class DispositivoIotYMaquinaTest {
         assertThrows(IllegalArgumentException.class, () ->
                 new DispositivoIot(1L, 10L, "   ", EstadoDispositivoIot.ACTIVO));
         assertThrows(IllegalArgumentException.class, () ->
+                new DispositivoIot(1L, 10L, "d".repeat(101), EstadoDispositivoIot.ACTIVO));
+        assertThrows(IllegalArgumentException.class, () ->
                 new DispositivoIot(1L, 10L, "esp32-01", null));
     }
 
     @Test
-    void maquinaMonitoreadaUsaSinUmbralesPorDefectoYEvaluaLecturas() {
-        var sinUmbrales = new MaquinaMonitoreada(10L, "MOT-001", null);
-        assertEquals(UmbralesMotor.SIN_UMBRALES, sinUmbrales.umbrales());
+    void maquinaMonitoreadaValidaEstadoOperativoYEvaluaLecturas() {
+        var activa = new MaquinaMonitoreada(10L, "MOT-001", EstadoMaquina.ACTIVA, null);
+        var enMantenimiento = new MaquinaMonitoreada(11L, "MOT-002", EstadoMaquina.EN_MANTENIMIENTO, null);
+        var pendiente = new MaquinaMonitoreada(12L, "MOT-003", EstadoMaquina.PENDIENTE_ACTIVACION, null);
+        var fueraServicio = new MaquinaMonitoreada(13L, "MOT-004", EstadoMaquina.FUERA_DE_SERVICIO, null);
+
+        assertEquals(UmbralesMotor.SIN_UMBRALES, activa.umbrales());
+        assertTrue(activa.puedeRecibirLecturas());
+        assertTrue(enMantenimiento.puedeRecibirLecturas());
+        assertFalse(pendiente.puedeRecibirLecturas());
+        assertFalse(fueraServicio.puedeRecibirLecturas());
 
         var conUmbrales = new MaquinaMonitoreada(
-                10L, "MOT-001", new UmbralesMotor(new BigDecimal("65.00"), new BigDecimal("80.00"), new BigDecimal("70.00")));
+                10L,
+                "MOT-001",
+                EstadoMaquina.ACTIVA,
+                new UmbralesMotor(new BigDecimal("65.00"), new BigDecimal("80.00"), new BigDecimal("70.00")));
         var lecturaAlta = new LecturaSensor(
                 "esp32-mot-001", "MOT-001", new BigDecimal("66.00"), new BigDecimal("50.00"),
                 T, T, OrigenLectura.ESP32, Map.of());
 
-        assertFalse(sinUmbrales.evaluarFueraDeRango(lecturaAlta));
+        assertFalse(activa.evaluarFueraDeRango(lecturaAlta));
         assertTrue(conUmbrales.evaluarFueraDeRango(lecturaAlta));
     }
 
     @Test
     void rechazaMaquinaMonitoreadaOLecturaRegistradaInvalida() {
-        assertThrows(IllegalArgumentException.class, () -> new MaquinaMonitoreada(0L, "MOT-001", null));
-        assertThrows(IllegalArgumentException.class, () -> new MaquinaMonitoreada(1L, " ", null));
+        assertThrows(IllegalArgumentException.class, () ->
+                new MaquinaMonitoreada(0L, "MOT-001", EstadoMaquina.ACTIVA, null));
+        assertThrows(IllegalArgumentException.class, () ->
+                new MaquinaMonitoreada(1L, " ", EstadoMaquina.ACTIVA, null));
+        assertThrows(IllegalArgumentException.class, () ->
+                new MaquinaMonitoreada(1L, "M".repeat(51), EstadoMaquina.ACTIVA, null));
+        assertThrows(IllegalArgumentException.class, () ->
+                new MaquinaMonitoreada(1L, "MOT-001", null, null));
 
         var lectura = new LecturaSensor(
                 "esp32-mot-001", "MOT-001", new BigDecimal("40.0"), null, T, T, OrigenLectura.ESP32, Map.of());

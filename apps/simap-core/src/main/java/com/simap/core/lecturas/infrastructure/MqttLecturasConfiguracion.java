@@ -9,6 +9,7 @@ import com.simap.core.lecturas.application.ProcesarLecturaMqttServicio;
 import com.simap.core.lecturas.application.RepositorioDispositivosIot;
 import com.simap.core.lecturas.application.RepositorioLecturas;
 import com.simap.core.lecturas.application.RepositorioMaquinasLectura;
+import com.simap.core.lecturas.domain.MaquinaMonitoreada;
 import org.eclipse.paho.client.mqttv3.IMqttAsyncClient;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.slf4j.Logger;
@@ -27,8 +28,10 @@ import org.springframework.integration.mqtt.support.DefaultPahoMessageConverter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.util.Optional;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(MqttPropiedades.class)
@@ -58,16 +61,32 @@ class MqttLecturasConfiguracion {
     ProcesarLecturaMqtt procesarLecturaMqtt(
             RepositorioMaquinasLectura repositorioMaquinas,
             RepositorioDispositivosIot repositorioDispositivos,
-            RepositorioLecturas repositorioLecturas) {
-        return new ProcesarLecturaMqttServicio(
+            RepositorioLecturas repositorioLecturas,
+            TransactionTemplate transactionTemplate) {
+        var servicio = new ProcesarLecturaMqttServicio(
                 repositorioMaquinas,
                 repositorioDispositivos,
                 repositorioLecturas);
+        return (codigoEnTopico, lectura) ->
+                transactionTemplate.execute(status -> servicio.procesar(codigoEnTopico, lectura));
     }
 
     @Bean
-    ConfigurarUmbralesMotor configurarUmbralesMotor(RepositorioMaquinasLectura repositorioMaquinas) {
-        return new ConfigurarUmbralesMotorServicio(repositorioMaquinas);
+    ConfigurarUmbralesMotor configurarUmbralesMotor(
+            RepositorioMaquinasLectura repositorioMaquinas,
+            TransactionTemplate transactionTemplate) {
+        var servicio = new ConfigurarUmbralesMotorServicio(repositorioMaquinas);
+        return new ConfigurarUmbralesMotor() {
+            @Override
+            public Optional<MaquinaMonitoreada> consultar(String codigoInterno) {
+                return servicio.consultar(codigoInterno);
+            }
+
+            @Override
+            public Optional<MaquinaMonitoreada> configurar(String codigoInterno, CambioUmbrales cambio) {
+                return transactionTemplate.execute(status -> servicio.configurar(codigoInterno, cambio));
+            }
+        };
     }
 
     @Bean

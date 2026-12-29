@@ -1,12 +1,14 @@
 package com.simap.core.lecturas.infrastructure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.simap.core.lecturas.application.ProcesarLecturaMqtt;
 import com.simap.core.lecturas.application.ProcesarLecturaMqttServicio;
 import com.simap.core.lecturas.application.RepositorioDispositivosIot;
 import com.simap.core.lecturas.application.RepositorioLecturas;
 import com.simap.core.lecturas.application.RepositorioMaquinasLectura;
 import com.simap.core.lecturas.domain.DispositivoIot;
 import com.simap.core.lecturas.domain.EstadoDispositivoIot;
+import com.simap.core.lecturas.domain.EstadoMaquina;
 import com.simap.core.lecturas.domain.LecturaRegistrada;
 import com.simap.core.lecturas.domain.MaquinaMonitoreada;
 import com.simap.core.lecturas.domain.OrigenLectura;
@@ -18,6 +20,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.integration.mqtt.support.MqttHeaders;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.MessageBuilder;
@@ -54,7 +58,7 @@ class ConsumidorMqttLecturasTest {
     @BeforeEach
     void preparar() {
         maquinas = new MaquinasMemoria();
-        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", UmbralesMotor.SIN_UMBRALES));
+        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
         dispositivos = new DispositivosMemoria();
         lecturas = new LecturasMemoria();
         consumidor = new ConsumidorMqttLecturas(
@@ -86,8 +90,8 @@ class ConsumidorMqttLecturasTest {
         var lectura = registrada.lectura();
         assertEquals("esp32-mot-001", lectura.deviceId());
         assertEquals("MOT-001", lectura.codigoMotor());
-        assertEquals(new BigDecimal("29.4"), lectura.temperaturaC());
-        assertEquals(new BigDecimal("63.5"), lectura.humedadRelativaPct());
+        assertEquals(new BigDecimal("29.40"), lectura.temperaturaC());
+        assertEquals(new BigDecimal("63.50"), lectura.humedadRelativaPct());
         assertEquals(Instant.parse("2026-12-27T15:59:58Z"), lectura.registradoEn());
         assertEquals(AHORA, lectura.recibidoEn());
         assertEquals(OrigenLectura.ESP32, lectura.origen());
@@ -116,7 +120,7 @@ class ConsumidorMqttLecturasTest {
 
     @Test
     void derivaElPatronDesdeElTopicoConfigurado() {
-        maquinas.registrar(new MaquinaMonitoreada(2L, "MOT-002", UmbralesMotor.SIN_UMBRALES));
+        maquinas.registrar(new MaquinaMonitoreada(2L, "MOT-002", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
         var lecturasPersonalizadas = new LecturasMemoria();
         var consumidorPersonalizado = new ConsumidorMqttLecturas(
                 new ProcesarLecturaMqttServicio(maquinas, new DispositivosMemoria(), lecturasPersonalizadas),
@@ -176,6 +180,25 @@ class ConsumidorMqttLecturasTest {
     }
 
     @Test
+    void descartaYRegistraEnLogDeviceIdQueSuperaLimiteDe100Caracteres(CapturedOutput salida) {
+        String json = """
+                {
+                  "deviceId": "%s",
+                  "codigoMotor": "MOT-001",
+                  "temperaturaC": 27.1,
+                  "humedadRelativaPct": 58.0,
+                  "timestamp": "2026-12-27T15:59:58Z",
+                  "origen": "ESP32"
+                }
+                """.formatted("d".repeat(101));
+
+        consumidor.consumir(mensaje("simap/maquinas/MOT-001/lecturas", json));
+
+        assertTrue(lecturas.guardadas.isEmpty());
+        assertThat(salida.getOut()).contains("Mensaje MQTT descartado", "100 caracteres");
+    }
+
+    @Test
     void descartaYRegistraEnLogMensajeDeMaquinaDesconocida(CapturedOutput salida) {
         String json = """
                 {
@@ -192,6 +215,27 @@ class ConsumidorMqttLecturasTest {
 
         assertTrue(lecturas.guardadas.isEmpty());
         assertThat(salida.getOut()).contains("Lectura MQTT descartada", "MOT-999");
+    }
+
+    @Test
+    void descartaYRegistraEnLogMensajeDeMaquinaNoOperativa(CapturedOutput salida) {
+        maquinas.registrar(new MaquinaMonitoreada(
+                3L, "MOT-003", EstadoMaquina.PENDIENTE_ACTIVACION, UmbralesMotor.SIN_UMBRALES));
+        String json = """
+                {
+                  "deviceId": "esp32-mot-003",
+                  "codigoMotor": "MOT-003",
+                  "temperaturaC": 27.1,
+                  "humedadRelativaPct": 58.0,
+                  "timestamp": "2026-12-27T15:59:58Z",
+                  "origen": "ESP32"
+                }
+                """;
+
+        consumidor.consumir(mensaje("simap/maquinas/MOT-003/lecturas", json));
+
+        assertTrue(lecturas.guardadas.isEmpty());
+        assertThat(salida.getOut()).contains("Lectura MQTT descartada", "PENDIENTE_ACTIVACION");
     }
 
     @Test
@@ -215,6 +259,65 @@ class ConsumidorMqttLecturasTest {
         assertEquals(1, lecturas.guardadas.size());
         assertTrue(lecturas.guardadas.getFirst().fueraDeRango());
         assertThat(salida.getOut()).contains("fuera de rango");
+    }
+
+    @Test
+    void propagaErrorTemporalDeBaseDeDatosConTrazabilidadDeLectura(CapturedOutput salida) {
+        ProcesarLecturaMqtt falloTemporal = (codigo, lectura) -> {
+            throw new DataAccessResourceFailureException("PostgreSQL no disponible");
+        };
+        var consumidorConFallo = new ConsumidorMqttLecturas(
+                falloTemporal,
+                new ObjectMapper(),
+                Clock.fixed(AHORA, ZoneOffset.UTC),
+                ConsumidorMqttLecturas.TOPICO_POR_DEFECTO);
+        String json = """
+                {
+                  "deviceId": "esp32-mot-001",
+                  "codigoMotor": "MOT-001",
+                  "temperaturaC": 32.0,
+                  "humedadRelativaPct": 55.0,
+                  "timestamp": "2026-12-27T15:59:58Z",
+                  "origen": "ESP32"
+                }
+                """;
+
+        assertThrows(
+                DataAccessResourceFailureException.class,
+                () -> consumidorConFallo.consumir(mensaje("simap/maquinas/MOT-001/lecturas", json)));
+        assertThat(salida.getOut())
+                .contains("Error temporal de base de datos")
+                .contains("esp32-mot-001")
+                .contains("2026-12-27T15:59:58Z");
+    }
+
+    @Test
+    void descartaViolacionDeIntegridadSinPropagarYDejaTrazaEnLog(CapturedOutput salida) {
+        ProcesarLecturaMqtt falloIntegridad = (codigo, lectura) -> {
+            throw new DataIntegrityViolationException("Restricción violada");
+        };
+        var consumidorConFallo = new ConsumidorMqttLecturas(
+                falloIntegridad,
+                new ObjectMapper(),
+                Clock.fixed(AHORA, ZoneOffset.UTC),
+                ConsumidorMqttLecturas.TOPICO_POR_DEFECTO);
+        String json = """
+                {
+                  "deviceId": "esp32-mot-001",
+                  "codigoMotor": "MOT-001",
+                  "temperaturaC": 32.0,
+                  "humedadRelativaPct": 55.0,
+                  "timestamp": "2026-12-27T15:59:58Z",
+                  "origen": "ESP32"
+                }
+                """;
+
+        consumidorConFallo.consumir(mensaje("simap/maquinas/MOT-001/lecturas", json));
+
+        assertThat(salida.getOut())
+                .contains("violación de integridad")
+                .contains("esp32-mot-001")
+                .contains("2026-12-27T15:59:58Z");
     }
 
     @Test
@@ -327,7 +430,7 @@ class ConsumidorMqttLecturasTest {
             if (actual == null) {
                 return Optional.empty();
             }
-            var actualizada = new MaquinaMonitoreada(actual.id(), actual.codigoInterno(), umbrales);
+            var actualizada = new MaquinaMonitoreada(actual.id(), actual.codigoInterno(), actual.estado(), umbrales);
             porCodigo.put(codigoInterno, actualizada);
             return Optional.of(actualizada);
         }

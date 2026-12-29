@@ -1,6 +1,7 @@
 package com.simap.core.lecturas.domain;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 public record UmbralesMotor(
         BigDecimal temperaturaAlertaC,
@@ -10,21 +11,15 @@ public record UmbralesMotor(
     public static final UmbralesMotor SIN_UMBRALES = new UmbralesMotor(null, null, null);
 
     public UmbralesMotor {
-        validarTemperatura(temperaturaAlertaC, "alerta");
-        validarTemperatura(temperaturaCriticaC, "crítica");
+        temperaturaAlertaC = validarYNormalizarTemperatura(temperaturaAlertaC, "alerta");
+        temperaturaCriticaC = validarYNormalizarTemperatura(temperaturaCriticaC, "crítica");
         if (temperaturaAlertaC != null
                 && temperaturaCriticaC != null
                 && temperaturaCriticaC.compareTo(temperaturaAlertaC) <= 0) {
             throw new IllegalArgumentException(
                     "El umbral de temperatura crítica debe ser mayor que el umbral de alerta");
         }
-        if (humedadMaximaPct != null
-                && (humedadMaximaPct.compareTo(LecturaSensor.HUMEDAD_MIN_PCT) < 0
-                || humedadMaximaPct.compareTo(LecturaSensor.HUMEDAD_MAX_PCT) > 0)) {
-            throw new IllegalArgumentException(
-                    "El umbral de humedad máxima debe estar entre "
-                            + LecturaSensor.HUMEDAD_MIN_PCT + "% y " + LecturaSensor.HUMEDAD_MAX_PCT + "%");
-        }
+        humedadMaximaPct = validarYNormalizarHumedad(humedadMaximaPct);
     }
 
     public boolean superaTemperaturaAlerta(BigDecimal temperaturaC) {
@@ -54,13 +49,39 @@ public record UmbralesMotor(
                 || superaHumedadMaxima(lectura.humedadRelativaPct());
     }
 
-    private static void validarTemperatura(BigDecimal temperaturaC, String etiqueta) {
-        if (temperaturaC != null
-                && (temperaturaC.compareTo(LecturaSensor.TEMPERATURA_MIN_C) < 0
-                || temperaturaC.compareTo(LecturaSensor.TEMPERATURA_MAX_C) > 0)) {
+    private static BigDecimal validarYNormalizarTemperatura(BigDecimal temperaturaC, String etiqueta) {
+        if (temperaturaC == null) {
+            return null;
+        }
+        validarEscalaMaxima(temperaturaC, "temperatura " + etiqueta);
+        if (temperaturaC.compareTo(LecturaSensor.TEMPERATURA_MIN_C) < 0
+                || temperaturaC.compareTo(LecturaSensor.TEMPERATURA_MAX_C) > 0) {
             throw new IllegalArgumentException(
                     "El umbral de temperatura " + etiqueta + " debe estar entre "
                             + LecturaSensor.TEMPERATURA_MIN_C + " °C y " + LecturaSensor.TEMPERATURA_MAX_C + " °C");
+        }
+        return temperaturaC.setScale(LecturaSensor.ESCALA_DECIMALES, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal validarYNormalizarHumedad(BigDecimal humedadMaximaPct) {
+        if (humedadMaximaPct == null) {
+            return null;
+        }
+        validarEscalaMaxima(humedadMaximaPct, "humedad máxima");
+        if (humedadMaximaPct.compareTo(LecturaSensor.HUMEDAD_MIN_PCT) < 0
+                || humedadMaximaPct.compareTo(LecturaSensor.HUMEDAD_MAX_PCT) > 0) {
+            throw new IllegalArgumentException(
+                    "El umbral de humedad máxima debe estar entre "
+                            + LecturaSensor.HUMEDAD_MIN_PCT + "% y " + LecturaSensor.HUMEDAD_MAX_PCT + "%");
+        }
+        return humedadMaximaPct.setScale(LecturaSensor.ESCALA_DECIMALES, RoundingMode.HALF_UP);
+    }
+
+    private static void validarEscalaMaxima(BigDecimal valor, String etiqueta) {
+        if (valor.stripTrailingZeros().scale() > LecturaSensor.ESCALA_DECIMALES) {
+            throw new IllegalArgumentException(
+                    "El umbral de " + etiqueta + " admite como máximo "
+                            + LecturaSensor.ESCALA_DECIMALES + " decimales");
         }
     }
 }

@@ -16,6 +16,11 @@ public record DispositivoIot(
         if (identificadorDispositivo == null || identificadorDispositivo.isBlank()) {
             throw new IllegalArgumentException("Se requiere el identificador del dispositivo IoT");
         }
+        if (identificadorDispositivo.length() > LecturaSensor.LONGITUD_MAX_DEVICE_ID) {
+            throw new IllegalArgumentException(
+                    "El identificador del dispositivo IoT no puede superar "
+                            + LecturaSensor.LONGITUD_MAX_DEVICE_ID + " caracteres");
+        }
         if (estado == null) {
             throw new IllegalArgumentException("Se requiere el estado del dispositivo IoT");
         }

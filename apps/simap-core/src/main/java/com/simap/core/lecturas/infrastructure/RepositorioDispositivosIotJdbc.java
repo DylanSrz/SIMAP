@@ -3,6 +3,8 @@ package com.simap.core.lecturas.infrastructure;
 import com.simap.core.lecturas.application.RepositorioDispositivosIot;
 import com.simap.core.lecturas.domain.DispositivoIot;
 import com.simap.core.lecturas.domain.EstadoDispositivoIot;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -12,6 +14,8 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 
 class RepositorioDispositivosIotJdbc implements RepositorioDispositivosIot {
+
+    private static final Logger LOG = LoggerFactory.getLogger(RepositorioDispositivosIotJdbc.class);
 
     private static final String SQL_BUSCAR_POR_IDENTIFICADOR = """
             SELECT id,
@@ -62,12 +66,18 @@ class RepositorioDispositivosIotJdbc implements RepositorioDispositivosIot {
     @Override
     public DispositivoIot registrarSiNoExiste(long maquinaId, String identificadorDispositivo, Instant conectadoEn) {
         OffsetDateTime instanteUtc = OffsetDateTime.ofInstant(conectadoEn, ZoneOffset.UTC);
-        jdbc.update(
+        int insertadas = jdbc.update(
                 SQL_INSERTAR_SI_NO_EXISTE,
                 maquinaId,
                 identificadorDispositivo,
                 identificadorDispositivo,
                 instanteUtc);
+        if (insertadas > 0) {
+            LOG.info(
+                    "Dispositivo IoT registrado automáticamente [deviceId={}, maquinaId={}]",
+                    identificadorDispositivo,
+                    maquinaId);
+        }
         return buscarPorIdentificador(identificadorDispositivo)
                 .orElseThrow(() -> new IllegalStateException(
                         "No se pudo recuperar el dispositivo IoT registrado: " + identificadorDispositivo));
