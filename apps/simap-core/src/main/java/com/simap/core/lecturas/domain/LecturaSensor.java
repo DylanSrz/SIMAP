@@ -1,6 +1,7 @@
 package com.simap.core.lecturas.domain;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -16,6 +17,10 @@ public record LecturaSensor(
         OrigenLectura origen,
         Map<String, Object> extra) {
 
+    public static final int LONGITUD_MAX_DEVICE_ID = 100;
+    public static final int LONGITUD_MAX_CODIGO_MOTOR = 50;
+    public static final int ESCALA_DECIMALES = 2;
+
     public static final BigDecimal TEMPERATURA_MIN_C = new BigDecimal("-40");
     public static final BigDecimal TEMPERATURA_MAX_C = new BigDecimal("250");
     public static final BigDecimal HUMEDAD_MIN_PCT = BigDecimal.ZERO;
@@ -25,8 +30,18 @@ public record LecturaSensor(
         if (deviceId == null || deviceId.isBlank()) {
             throw new IllegalArgumentException("Se requiere el identificador del dispositivo (deviceId)");
         }
+        if (deviceId.length() > LONGITUD_MAX_DEVICE_ID) {
+            throw new IllegalArgumentException(
+                    "El identificador del dispositivo (deviceId) no puede superar "
+                            + LONGITUD_MAX_DEVICE_ID + " caracteres");
+        }
         if (codigoMotor == null || codigoMotor.isBlank()) {
             throw new IllegalArgumentException("Se requiere el código del motor (codigoMotor)");
+        }
+        if (codigoMotor.length() > LONGITUD_MAX_CODIGO_MOTOR) {
+            throw new IllegalArgumentException(
+                    "El código del motor (codigoMotor) no puede superar "
+                            + LONGITUD_MAX_CODIGO_MOTOR + " caracteres");
         }
         if (temperaturaC == null && humedadRelativaPct == null) {
             throw new IllegalArgumentException("La lectura debe incluir al menos temperatura o humedad");
@@ -52,6 +67,10 @@ public record LecturaSensor(
         if (origen == null) {
             throw new IllegalArgumentException("Se requiere el origen de la lectura (ESP32 o SIMULADOR)");
         }
+        // Normaliza a 2 decimales (HALF_UP) para coincidir con NUMERIC(6,2)/NUMERIC(5,2) en PostgreSQL
+        // antes de evaluar los umbrales y evitar discrepancias entre el valor guardado y fuera_de_rango.
+        temperaturaC = normalizarEscala(temperaturaC);
+        humedadRelativaPct = normalizarEscala(humedadRelativaPct);
         extra = extra == null || extra.isEmpty()
                 ? Map.of()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(extra));
@@ -66,4 +85,8 @@ public record LecturaSensor(
     }
 
     public record ClaveIdempotencia(String deviceId, Instant registradoEn) {}
+
+    private static BigDecimal normalizarEscala(BigDecimal valor) {
+        return valor == null ? null : valor.setScale(ESCALA_DECIMALES, RoundingMode.HALF_UP);
+    }
 }
