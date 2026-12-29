@@ -181,9 +181,7 @@ class GeneradorLecturasMotor:
         # evitando colisiones con la restricción UNIQUE (dispositivo_iot_id, registrado_en).
         if self._ultimo_timestamp_ms is not None and actual_ms <= self._ultimo_timestamp_ms:
             actual_ms = self._ultimo_timestamp_ms + 1
-            instante = datetime.fromtimestamp(0, tz=UTC) + timedelta(milliseconds=actual_ms)
-        else:
-            instante = datetime.fromtimestamp(0, tz=UTC) + timedelta(milliseconds=actual_ms)
+        instante = datetime.fromtimestamp(0, tz=UTC) + timedelta(milliseconds=actual_ms)
 
         self._ultimo_timestamp_ms = actual_ms
         return instante.isoformat(timespec="milliseconds").replace("+00:00", "Z")

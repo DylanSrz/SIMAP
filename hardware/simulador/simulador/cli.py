@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import signal
+import ssl
 import sys
 import threading
 from collections.abc import Sequence
@@ -159,7 +160,7 @@ def construir_parser() -> argparse.ArgumentParser:
         "--env-file",
         type=Path,
         default=None,
-        help="Archivo .env con credenciales/host MQTT (si existe ./.env se carga por defecto).",
+        help="Archivo .env con credenciales/host MQTT (solo se carga si se pasa explícitamente).",
     )
     mqtt_grp.add_argument(
         "--host",
@@ -184,9 +185,9 @@ def construir_parser() -> argparse.ArgumentParser:
     )
     mqtt_grp.add_argument(
         "--tls",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         default=None,
-        help="Activa TLS para la conexión MQTT (recomendado contra EC2).",
+        help="Activa o desactiva TLS (--tls / --no-tls) para la conexión MQTT.",
     )
     mqtt_grp.add_argument(
         "--ca-cert",
@@ -195,9 +196,12 @@ def construir_parser() -> argparse.ArgumentParser:
     )
     mqtt_grp.add_argument(
         "--tls-insecure",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         default=None,
-        help="Desactiva verificación de hostname TLS (solo pruebas con certificado autofirmado).",
+        help=(
+            "Activa o desactiva la omisión de verificación de hostname TLS "
+            "(solo pruebas con certificado autofirmado)."
+        ),
     )
     mqtt_grp.add_argument(
         "--qos",
@@ -251,13 +255,6 @@ def _resolver_motores(args: argparse.Namespace) -> list[ConfigMotor]:
     ]
 
 
-def _resolver_archivo_env(env_file_arg: Path | None) -> Path | None:
-    if env_file_arg is not None:
-        return env_file_arg
-    por_defecto = Path(".env")
-    return por_defecto if por_defecto.is_file() else None
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO,
@@ -269,7 +266,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        entorno = combinar_entorno(ruta_env=_resolver_archivo_env(args.env_file))
+        if args.cantidad is not None and args.cantidad <= 0:
+            raise ValueError("--cantidad debe ser mayor que 0")
+
+        entorno = combinar_entorno(ruta_env=args.env_file)
         config_broker = resolver_config_broker(
             entorno,
             host=args.host,
@@ -283,8 +283,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             topic_prefix=args.topic_prefix,
             habilitar_lwt=not args.sin_lwt,
         )
+        if config_broker.tls and config_broker.ca_cert:
+            ruta_ca = Path(config_broker.ca_cert)
+            if not ruta_ca.is_file():
+                raise FileNotFoundError(f"No se encontró el certificado CA: {ruta_ca}")
+
         motores = _resolver_motores(args)
-    except (ValueError, FileNotFoundError) as exc:
+        publicadores: list[PublicadorLecturas] = [
+            PublicadorDryRun(motor, config_broker)
+            if args.dry_run
+            else PublicadorMqttMotor(motor, config_broker)
+            for motor in motores
+        ]
+    except (ValueError, FileNotFoundError, ssl.SSLError) as exc:
         LOG.error("Error de configuración: %s", exc)
         return 2
 
@@ -304,12 +315,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             seed=None if args.seed is None else args.seed + indice,
         )
         for indice, motor in enumerate(motores)
-    ]
-    publicadores: list[PublicadorLecturas] = [
-        PublicadorDryRun(motor, config_broker)
-        if args.dry_run
-        else PublicadorMqttMotor(motor, config_broker)
-        for motor in motores
     ]
 
     esquema = "mqtts" if config_broker.tls else "mqtt"
