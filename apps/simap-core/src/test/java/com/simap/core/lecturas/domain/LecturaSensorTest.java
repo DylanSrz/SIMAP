@@ -21,7 +21,7 @@ class LecturaSensorTest {
     private static final Instant RECIBIDO = Instant.parse("2026-12-22T15:30:01Z");
 
     @Test
-    void creaLecturaValidaConTemperaturaYHumedad() {
+    void creaLecturaValidaConTemperaturaYHumedadNormalizadasADosDecimales() {
         var lectura = new LecturaSensor(
                 "esp32-mot-001",
                 "MOT-001",
@@ -34,12 +34,27 @@ class LecturaSensorTest {
 
         assertEquals("esp32-mot-001", lectura.deviceId());
         assertEquals("MOT-001", lectura.codigoMotor());
-        assertEquals(new BigDecimal("68.4"), lectura.temperaturaC());
-        assertEquals(new BigDecimal("54.2"), lectura.humedadRelativaPct());
+        assertEquals(new BigDecimal("68.40"), lectura.temperaturaC());
+        assertEquals(new BigDecimal("54.20"), lectura.humedadRelativaPct());
         assertEquals(Map.of(), lectura.extra());
         assertTrue(lectura.coincideConCodigoTopico("MOT-001"));
         assertFalse(lectura.coincideConCodigoTopico("MOT-002"));
         assertEquals(new LecturaSensor.ClaveIdempotencia("esp32-mot-001", REGISTRADO), lectura.claveIdempotencia());
+    }
+
+    @Test
+    void normalizaLecturaConMasDeDosDecimalesUsandoHalfUpComoPostgres() {
+        var redondeaAbajo = new LecturaSensor(
+                "esp32-mot-001", "MOT-001", new BigDecimal("70.001"), new BigDecimal("75.004"),
+                REGISTRADO, RECIBIDO, OrigenLectura.ESP32, Map.of());
+        var redondeaArriba = new LecturaSensor(
+                "esp32-mot-001", "MOT-001", new BigDecimal("70.005"), new BigDecimal("75.005"),
+                REGISTRADO, RECIBIDO, OrigenLectura.ESP32, Map.of());
+
+        assertEquals(new BigDecimal("70.00"), redondeaAbajo.temperaturaC());
+        assertEquals(new BigDecimal("75.00"), redondeaAbajo.humedadRelativaPct());
+        assertEquals(new BigDecimal("70.01"), redondeaArriba.temperaturaC());
+        assertEquals(new BigDecimal("75.01"), redondeaArriba.humedadRelativaPct());
     }
 
     @Test
@@ -51,8 +66,8 @@ class LecturaSensorTest {
                 "esp32-mot-001", "MOT-001", null, new BigDecimal("60.0"),
                 REGISTRADO, RECIBIDO, OrigenLectura.SIMULADOR, Map.of());
 
-        assertEquals(new BigDecimal("25.0"), soloTemperatura.temperaturaC());
-        assertEquals(new BigDecimal("60.0"), soloHumedad.humedadRelativaPct());
+        assertEquals(new BigDecimal("25.00"), soloTemperatura.temperaturaC());
+        assertEquals(new BigDecimal("60.00"), soloHumedad.humedadRelativaPct());
     }
 
     @Test
@@ -63,7 +78,7 @@ class LecturaSensorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"-40.01", "250.01"})
+    @ValueSource(strings = {"-40.01", "-40.001", "250.01", "250.001"})
     void rechazaTemperaturaFueraDeRangoFisico(String temperatura) {
         assertThrows(IllegalArgumentException.class, () -> new LecturaSensor(
                 "esp32-mot-001", "MOT-001", new BigDecimal(temperatura), new BigDecimal("50"),
@@ -76,11 +91,11 @@ class LecturaSensorTest {
         var lectura = new LecturaSensor(
                 "esp32-mot-001", "MOT-001", new BigDecimal(temperatura), null,
                 REGISTRADO, RECIBIDO, OrigenLectura.ESP32, Map.of());
-        assertEquals(new BigDecimal(temperatura), lectura.temperaturaC());
+        assertEquals(0, new BigDecimal(temperatura).compareTo(lectura.temperaturaC()));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"-0.01", "100.01"})
+    @ValueSource(strings = {"-0.01", "100.01", "100.001"})
     void rechazaHumedadFueraDeRango(String humedad) {
         assertThrows(IllegalArgumentException.class, () -> new LecturaSensor(
                 "esp32-mot-001", "MOT-001", new BigDecimal("30"), new BigDecimal(humedad),
@@ -93,7 +108,7 @@ class LecturaSensorTest {
         var lectura = new LecturaSensor(
                 "esp32-mot-001", "MOT-001", null, new BigDecimal(humedad),
                 REGISTRADO, RECIBIDO, OrigenLectura.ESP32, Map.of());
-        assertEquals(new BigDecimal(humedad), lectura.humedadRelativaPct());
+        assertEquals(0, new BigDecimal(humedad).compareTo(lectura.humedadRelativaPct()));
     }
 
     @ParameterizedTest
@@ -103,6 +118,31 @@ class LecturaSensorTest {
         assertThrows(IllegalArgumentException.class, () -> new LecturaSensor(
                 deviceId, "MOT-001", new BigDecimal("25"), new BigDecimal("50"),
                 REGISTRADO, RECIBIDO, OrigenLectura.ESP32, Map.of()));
+    }
+
+    @Test
+    void rechazaDeviceIdOCodigoMotorQueSuperanLongitudMaximaDeEsquema() {
+        String deviceIdLargo = "d".repeat(LecturaSensor.LONGITUD_MAX_DEVICE_ID + 1);
+        String codigoLargo = "M".repeat(LecturaSensor.LONGITUD_MAX_CODIGO_MOTOR + 1);
+
+        assertThrows(IllegalArgumentException.class, () -> new LecturaSensor(
+                deviceIdLargo, "MOT-001", new BigDecimal("25"), new BigDecimal("50"),
+                REGISTRADO, RECIBIDO, OrigenLectura.ESP32, Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new LecturaSensor(
+                "esp32-01", codigoLargo, new BigDecimal("25"), new BigDecimal("50"),
+                REGISTRADO, RECIBIDO, OrigenLectura.ESP32, Map.of()));
+
+        var enLimite = new LecturaSensor(
+                "d".repeat(LecturaSensor.LONGITUD_MAX_DEVICE_ID),
+                "M".repeat(LecturaSensor.LONGITUD_MAX_CODIGO_MOTOR),
+                new BigDecimal("25"),
+                null,
+                REGISTRADO,
+                RECIBIDO,
+                OrigenLectura.ESP32,
+                Map.of());
+        assertEquals(LecturaSensor.LONGITUD_MAX_DEVICE_ID, enLimite.deviceId().length());
+        assertEquals(LecturaSensor.LONGITUD_MAX_CODIGO_MOTOR, enLimite.codigoMotor().length());
     }
 
     @ParameterizedTest

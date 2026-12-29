@@ -1,10 +1,15 @@
 package com.simap.core.lecturas.infrastructure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.simap.core.lecturas.application.AlmacenLecturas;
+import com.simap.core.lecturas.application.ConfigurarUmbralesMotor;
+import com.simap.core.lecturas.application.ConfigurarUmbralesMotorServicio;
 import com.simap.core.lecturas.application.ConsultarLecturasRecientes;
 import com.simap.core.lecturas.application.ProcesarLecturaMqtt;
 import com.simap.core.lecturas.application.ProcesarLecturaMqttServicio;
+import com.simap.core.lecturas.application.RepositorioDispositivosIot;
+import com.simap.core.lecturas.application.RepositorioLecturas;
+import com.simap.core.lecturas.application.RepositorioMaquinasLectura;
+import com.simap.core.lecturas.domain.MaquinaMonitoreada;
 import org.eclipse.paho.client.mqttv3.IMqttAsyncClient;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.slf4j.Logger;
@@ -20,31 +25,73 @@ import org.springframework.integration.mqtt.core.ClientManager;
 import org.springframework.integration.mqtt.core.Mqttv3ClientManager;
 import org.springframework.integration.mqtt.inbound.MqttPahoMessageDrivenChannelAdapter;
 import org.springframework.integration.mqtt.support.DefaultPahoMessageConverter;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.util.Optional;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(MqttPropiedades.class)
 class MqttLecturasConfiguracion {
 
     static final String CANAL_LECTURAS_ENTRADA = "mqttLecturasEntradaChannel";
+    static final int LIMITE_LECTURAS_RECIENTES = 200;
+
     private static final Logger LOG = LoggerFactory.getLogger(MqttLecturasConfiguracion.class);
 
     @Bean
-    AlmacenLecturas almacenLecturas() {
-        return new AlmacenLecturasEnMemoria();
+    RepositorioMaquinasLectura repositorioMaquinasLectura(JdbcTemplate jdbc) {
+        return new RepositorioMaquinasLecturaJdbc(jdbc);
     }
 
     @Bean
-    ProcesarLecturaMqtt procesarLecturaMqtt(AlmacenLecturas almacen) {
-        return new ProcesarLecturaMqttServicio(almacen);
+    RepositorioDispositivosIot repositorioDispositivosIot(JdbcTemplate jdbc) {
+        return new RepositorioDispositivosIotJdbc(jdbc);
     }
 
     @Bean
-    ConsultarLecturasRecientes consultarLecturasRecientes(AlmacenLecturas almacen) {
-        return almacen::listarRecientes;
+    RepositorioLecturas repositorioLecturas(JdbcTemplate jdbc, ObjectMapper objectMapper) {
+        return new RepositorioLecturasJdbc(jdbc, objectMapper);
+    }
+
+    @Bean
+    ProcesarLecturaMqtt procesarLecturaMqtt(
+            RepositorioMaquinasLectura repositorioMaquinas,
+            RepositorioDispositivosIot repositorioDispositivos,
+            RepositorioLecturas repositorioLecturas,
+            TransactionTemplate transactionTemplate) {
+        var servicio = new ProcesarLecturaMqttServicio(
+                repositorioMaquinas,
+                repositorioDispositivos,
+                repositorioLecturas);
+        return (codigoEnTopico, lectura) ->
+                transactionTemplate.execute(status -> servicio.procesar(codigoEnTopico, lectura));
+    }
+
+    @Bean
+    ConfigurarUmbralesMotor configurarUmbralesMotor(
+            RepositorioMaquinasLectura repositorioMaquinas,
+            TransactionTemplate transactionTemplate) {
+        var servicio = new ConfigurarUmbralesMotorServicio(repositorioMaquinas);
+        return new ConfigurarUmbralesMotor() {
+            @Override
+            public Optional<MaquinaMonitoreada> consultar(String codigoInterno) {
+                return servicio.consultar(codigoInterno);
+            }
+
+            @Override
+            public Optional<MaquinaMonitoreada> configurar(String codigoInterno, CambioUmbrales cambio) {
+                return transactionTemplate.execute(status -> servicio.configurar(codigoInterno, cambio));
+            }
+        };
+    }
+
+    @Bean
+    ConsultarLecturasRecientes consultarLecturasRecientes(RepositorioLecturas repositorioLecturas) {
+        return () -> repositorioLecturas.listarRecientes(LIMITE_LECTURAS_RECIENTES);
     }
 
     @Bean(name = CANAL_LECTURAS_ENTRADA)
