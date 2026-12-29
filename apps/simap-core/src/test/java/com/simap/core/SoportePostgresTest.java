@@ -1,12 +1,21 @@
 package com.simap.core;
 
+import org.springframework.context.ApplicationContextInitializer;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.CompositePropertySource;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
 import java.time.Duration;
+import java.util.Map;
 
+import static org.springframework.core.env.StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
+
+@ContextConfiguration(initializers = SoportePostgresTest.CredencialesSemillaPrueba.class)
 public abstract class SoportePostgresTest {
 
     protected static final PostgreSQLContainer<?> POSTGRES =
@@ -26,5 +35,21 @@ public abstract class SoportePostgresTest {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    public static class CredencialesSemillaPrueba implements ApplicationContextInitializer<ConfigurableApplicationContext> {
+
+        @Override
+        public void initialize(ConfigurableApplicationContext contexto) {
+            // Cualquier contexto puede ser el primero en arrancar con la base compartida vacía.
+            var fuentes = contexto.getEnvironment().getPropertySources();
+            var entorno = new CompositePropertySource(SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+            entorno.addPropertySource(new MapPropertySource("credencialesSemillaPrueba", Map.of(
+                    "SIMAP_ADMIN_NAME", "Administrador de prueba",
+                    "SIMAP_ADMIN_EMAIL", "admin-semilla@example.invalid",
+                    "SIMAP_ADMIN_PASSWORD", "ClaveFicticiaDePrueba1!")));
+            entorno.addPropertySource(fuentes.get(SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME));
+            fuentes.replace(SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, entorno);
+        }
     }
 }
