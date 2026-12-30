@@ -3,6 +3,7 @@ package com.simap.core.lecturas.infrastructure;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.simap.core.lecturas.application.ProcesarLecturaMqtt;
 import com.simap.core.lecturas.application.ProcesarLecturaMqttServicio;
+import com.simap.core.lecturas.application.PublicadorLecturasEnVivo;
 import com.simap.core.lecturas.application.RepositorioDispositivosIot;
 import com.simap.core.lecturas.application.RepositorioLecturas;
 import com.simap.core.lecturas.application.RepositorioMaquinasLectura;
@@ -62,7 +63,7 @@ class ConsumidorMqttLecturasTest {
         dispositivos = new DispositivosMemoria();
         lecturas = new LecturasMemoria();
         consumidor = new ConsumidorMqttLecturas(
-                new ProcesarLecturaMqttServicio(maquinas, dispositivos, lecturas),
+                new ProcesarLecturaMqttServicio(maquinas, dispositivos, lecturas, PublicadorLecturasEnVivo.SIN_ACCION),
                 new ObjectMapper(),
                 Clock.fixed(AHORA, ZoneOffset.UTC),
                 ConsumidorMqttLecturas.TOPICO_POR_DEFECTO);
@@ -123,7 +124,8 @@ class ConsumidorMqttLecturasTest {
         maquinas.registrar(new MaquinaMonitoreada(2L, "MOT-002", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
         var lecturasPersonalizadas = new LecturasMemoria();
         var consumidorPersonalizado = new ConsumidorMqttLecturas(
-                new ProcesarLecturaMqttServicio(maquinas, new DispositivosMemoria(), lecturasPersonalizadas),
+                new ProcesarLecturaMqttServicio(
+                        maquinas, new DispositivosMemoria(), lecturasPersonalizadas, PublicadorLecturasEnVivo.SIN_ACCION),
                 new ObjectMapper(),
                 Clock.fixed(AHORA, ZoneOffset.UTC),
                 "qa.simap/motores/+/telemetria");

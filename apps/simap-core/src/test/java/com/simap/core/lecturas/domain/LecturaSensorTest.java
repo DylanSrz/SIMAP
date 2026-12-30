@@ -146,6 +146,17 @@ class LecturaSensorTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"esp32\n01", "esp32\r01", "esp32\t01", "esp32\0"})
+    void rechazaDeviceIdOCodigoMotorConCaracteresDeControl(String invalido) {
+        assertThrows(IllegalArgumentException.class, () -> new LecturaSensor(
+                invalido, "MOT-001", new BigDecimal("25"), new BigDecimal("50"),
+                REGISTRADO, RECIBIDO, OrigenLectura.ESP32, Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new LecturaSensor(
+                "esp32-mot-001", invalido, new BigDecimal("25"), new BigDecimal("50"),
+                REGISTRADO, RECIBIDO, OrigenLectura.ESP32, Map.of()));
+    }
+
+    @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = "   ")
     void requiereCodigoMotor(String codigoMotor) {

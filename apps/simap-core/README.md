@@ -41,6 +41,9 @@ Comprueba que la salida de `-v` indique Java 21. El ejecutable `java` del PATH p
 | `SIMAP_MQTT_TOPIC_LECTURAS` | `simap/maquinas/+/lecturas` | Tópico de suscripción de lecturas de sensores. |
 | `SIMAP_MQTT_QOS` | `1` | Nivel QoS de la suscripción MQTT. |
 | `SIMAP_MQTT_USERNAME` / `SIMAP_MQTT_PASSWORD` | *(vacío)* | Credenciales opcionales para brokers con autenticación (AWS). |
+| `SIMAP_LECTURAS_SSE_TIMEOUT_MS` | `300000` | Tiempo máximo (ms) de cada conexión SSE antes de reconexión automática del cliente (`0` sin timeout). |
+| `SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES` | `50` | Máximo de suscriptores SSE simultáneos por motor (`503` si se supera). |
+| `SIMAP_LECTURAS_SSE_HEARTBEAT_MS` | `25000` | Intervalo (ms) del comentario `keep-alive` para mantener viva la conexión SSE tras proxies/ALB (`0` desactivado). |
 
 `application.yml` contiene los valores comunes. Usa [`.env.example`](.env.example) como referencia para configurar las variables del proceso. Si creas un `.env` local, mantenlo ignorado por Git y exporta su contenido al proceso antes de arrancar. Spring Boot lee las variables del entorno. Cuando una integración requiera secretos, referencia la variable en YAML con `${NOMBRE_VARIABLE}` sin valor de respaldo.
 
@@ -71,12 +74,46 @@ SPRING_PROFILES_ACTIVE=prod SERVER_PORT=8081 "$JAVA_HOME/bin/java" -jar target/s
 | --- | --- | --- |
 | [Salud](http://localhost:8080/actuator/health) | 200 con `{"status":"UP"}` si está sano | Igual |
 | `GET / PUT /api/v1/maquinas/{codigoInterno}/umbrales` | 200 (o 400/404) para consultar o configurar umbrales de temperatura y humedad del motor | Igual |
+| `GET /api/v1/maquinas/{codigoInterno}/lecturas` | 200 (o 400/404) serie histórica paginada por rango (`desde`, `hasta`, `pagina`, `tamano`, `orden`) | Igual |
+| `GET /api/v1/maquinas/{codigoInterno}/lecturas/actual` | 200 (o 400/404) última lectura registrada y umbrales actuales del motor | Igual |
+| `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` | 200 `text/event-stream` (o 400/404/503) flujo SSE en tiempo real (`conectado` y `lectura`) | Igual |
 | [Swagger UI](http://localhost:8080/swagger-ui) | 302 a `/swagger-ui/index.html`, luego 200 | 404 |
 | [OpenAPI](http://localhost:8080/v3/api-docs) | 200 con el contrato generado | 404 |
 | [Consulta de ejemplo](http://localhost:8080/api/v1/referencia/maquinas/MOT-01/requisito-manual) | 200 o 404 según el código | 404 |
 | [Lecturas MQTT recientes (demo)](http://localhost:8080/api/v1/lecturas/recientes) | 200 con las últimas lecturas persistidas en `lectura_sensor` | 404 |
 
 Los enlaces usan el puerto predeterminado. Actuator solo publica `health` y en `prod` omite los detalles internos. Swagger, OpenAPI y el ejemplo se habilitan con `dev` y quedan desactivados si también se activa `prod`. En desarrollo, springdoc sirve los recursos de la interfaz bajo `/swagger-ui/**`.
+
+## Consumo del stream de lecturas en tiempo real (SSE)
+
+El endpoint `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` expone un flujo **Server-Sent Events (`text/event-stream`)** con cabeceras `Cache-Control: no-cache` y `X-Accel-Buffering: no`. Al apagarse el servicio, `BrokerLecturasSse` implementa `SmartLifecycle` en fase superior al apagado ordenado del servidor web para cerrar de inmediato todos los streams abiertos.
+
+### Eventos emitidos
+
+| Evento | Cuándo se envía | Campos del payload JSON (`data`) |
+| --- | --- | --- |
+| `conectado` | Inmediatamente al abrir o reabrir el stream (incluye `retry: 3000`) | `codigoInterno`, `estadoMaquina`, `umbrales` (`temperaturaAlertaC`, `temperaturaCriticaC`, `humedadMaximaPct`) y `lectura` (última lectura registrada o `null`) |
+| `lectura` | Cada vez que se confirma en PostgreSQL (`afterCommit`) una lectura MQTT nueva del motor (incluye `id: <deviceId>:<epochMs>`) | `deviceId`, `codigoMotor`, `temperaturaC`, `humedadRelativaPct`, `registradoEn`, `recibidoEn`, `origen`, `fueraDeRango`, `extra` |
+| `:keep-alive` | Comentario SSE cada 25 s (`SIMAP_LECTURAS_SSE_HEARTBEAT_MS`) | Sin payload; mantiene viva la conexión tras proxies/ALB |
+
+### Reconexión y recuperación de huecos (referencia para `#81`)
+
+- Cada conexión SSE expira a los **5 minutos** por defecto (`SIMAP_LECTURAS_SSE_TIMEOUT_MS=300000`) y el cliente reconecta automáticamente a los **3 s** (`retry: 3000`).
+- El servidor **no** reenvía eventos perdidos usando la cabecera `Last-Event-ID`.
+- Para no perder puntos en la gráfica en vivo durante una reconexión (por ejemplo con lecturas cada 2 s), al recibir el evento `conectado` tras reconectar se recomienda pedir el histórico desde la última marca temporal vista:
+
+```text
+GET /api/v1/maquinas/{codigoInterno}/lecturas?desde=<ultimaRegistradoEn>&orden=ASC
+```
+
+y deduplicar las lecturas en el cliente usando el par `(deviceId, registradoEn)`.
+
+### Respuestas de error y autenticación pendiente
+
+- `400`: código de motor en blanco o mayor a 50 caracteres (JSON `{"mensaje": "..."}`).
+- `404`: máquina inexistente.
+- `503`: se alcanzó el límite de conexiones simultáneas por motor (`SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES`) o el servicio está apagándose ordenadamente.
+- **Autenticación (`#31` / `#33`):** el permiso objetivo de todos los `GET` de lecturas es `MAQUINA_VER`. Dado que el API nativo `EventSource` del navegador no permite enviar la cabecera `Authorization: Bearer`, en `#33` deberá acordarse con frontend el mecanismo de autenticación del stream (por ejemplo, cookie `HttpOnly`, ticket efímero de suscripción o cliente `fetch` streaming en Angular).
 
 ## Administrador semilla
 

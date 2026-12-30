@@ -29,6 +29,19 @@ class PerfilProdTest extends SoportePostgresTest {
     }
 
     @Test
+    void mantieneDisponiblesLosEndpointsDeLecturasDeMotorEnProduccion() throws Exception {
+        mvc.perform(get("/api/v1/maquinas/{codigo}/lecturas", " "))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje").exists());
+        mvc.perform(get("/api/v1/maquinas/{codigo}/lecturas/actual", " "))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje").exists());
+        mvc.perform(get("/api/v1/maquinas/{codigo}/lecturas/stream", " "))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje").exists());
+    }
+
+    @Test
     void noPublicaEjemplosNiDocumentacion() throws Exception {
         mvc.perform(get("/api/v1/referencia/maquinas/MOT-01/requisito-manual"))
                 .andExpect(status().isNotFound());
