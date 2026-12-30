@@ -98,6 +98,15 @@ describe('Notificacion', () => {
       );
     });
 
+    it.each([
+      [PENDIENTE, true],
+      [FALLIDA, true],
+      [ENVIADA, false],
+      [DLQ, false],
+    ])('en %s, sePuedeEnviar es %s', (estado, esperado) => {
+      expect(enEstado(estado).sePuedeEnviar).toBe(esperado);
+    });
+
     it('cuenta cada intento y limpia el error al lograr el envío', () => {
       const fallida = Notificacion.crear(nueva(), AHORA)
         .marcarFallida('timeout')

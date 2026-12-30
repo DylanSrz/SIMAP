@@ -9,9 +9,7 @@ export class RepositorioEnMemoria extends NotificacionRepositoryPort {
   readonly guardadas = new Map<string, Notificacion>();
 
   guardarSiNoExiste(notificacion: Notificacion): Promise<ResultadoRegistro> {
-    const { eventId, destinatarioEmail } = notificacion.datos;
-    const clave = `${eventId}|${destinatarioEmail}`;
-
+    const clave = claveDe(notificacion);
     const existente = this.guardadas.get(clave);
     if (existente) {
       return Promise.resolve({ notificacion: existente, esNueva: false });
@@ -24,4 +22,13 @@ export class RepositorioEnMemoria extends NotificacionRepositoryPort {
     this.guardadas.set(clave, guardada);
     return Promise.resolve({ notificacion: guardada, esNueva: true });
   }
+
+  actualizar(notificacion: Notificacion): Promise<void> {
+    this.guardadas.set(claveDe(notificacion), notificacion);
+    return Promise.resolve();
+  }
+}
+
+function claveDe({ datos }: Notificacion): string {
+  return `${datos.eventId}|${datos.destinatarioEmail}`;
 }

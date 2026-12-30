@@ -16,4 +16,7 @@ export abstract class NotificacionRepositoryPort {
   abstract guardarSiNoExiste(
     notificacion: Notificacion,
   ): Promise<ResultadoRegistro>;
+
+  /** Guarda el nuevo estado de una notificación que ya existe. */
+  abstract actualizar(notificacion: Notificacion): Promise<void>;
 }

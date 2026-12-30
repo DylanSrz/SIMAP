@@ -71,6 +71,11 @@ export class Notificacion {
     return new Notificacion(datos);
   }
 
+  /** false si ya se envió o si se agotaron los reintentos. */
+  get sePuedeEnviar(): boolean {
+    return puedePasarA(this.datos.estado, EstadoNotificacion.ENVIADA);
+  }
+
   marcarEnviada(mensajeId: string | null, ahora: Date): Notificacion {
     return this.pasarA(EstadoNotificacion.ENVIADA, {
       intentos: this.datos.intentos + 1,
