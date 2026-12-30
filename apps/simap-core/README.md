@@ -41,6 +41,9 @@ Comprueba que la salida de `-v` indique Java 21. El ejecutable `java` del PATH p
 | `SIMAP_MQTT_TOPIC_LECTURAS` | `simap/maquinas/+/lecturas` | Tópico de suscripción de lecturas de sensores. |
 | `SIMAP_MQTT_QOS` | `1` | Nivel QoS de la suscripción MQTT. |
 | `SIMAP_MQTT_USERNAME` / `SIMAP_MQTT_PASSWORD` | *(vacío)* | Credenciales opcionales para brokers con autenticación (AWS). |
+| `SIMAP_LECTURAS_SSE_TIMEOUT_MS` | `300000` | Tiempo máximo (ms) de cada conexión SSE antes de reconexión automática del cliente (`0` sin timeout). |
+| `SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES` | `50` | Máximo de suscriptores SSE simultáneos por motor (`503` si se supera). |
+| `SIMAP_LECTURAS_SSE_HEARTBEAT_MS` | `25000` | Intervalo (ms) del comentario `keep-alive` para mantener viva la conexión SSE tras proxies/ALB (`0` desactivado). |
 
 `application.yml` contiene los valores comunes. Usa [`.env.example`](.env.example) como referencia para configurar las variables del proceso. Si creas un `.env` local, mantenlo ignorado por Git y exporta su contenido al proceso antes de arrancar. Spring Boot lee las variables del entorno. Cuando una integración requiera secretos, referencia la variable en YAML con `${NOMBRE_VARIABLE}` sin valor de respaldo.
 
@@ -71,6 +74,9 @@ SPRING_PROFILES_ACTIVE=prod SERVER_PORT=8081 "$JAVA_HOME/bin/java" -jar target/s
 | --- | --- | --- |
 | [Salud](http://localhost:8080/actuator/health) | 200 con `{"status":"UP"}` si está sano | Igual |
 | `GET / PUT /api/v1/maquinas/{codigoInterno}/umbrales` | 200 (o 400/404) para consultar o configurar umbrales de temperatura y humedad del motor | Igual |
+| `GET /api/v1/maquinas/{codigoInterno}/lecturas` | 200 (o 400/404) serie histórica paginada por rango (`desde`, `hasta`, `pagina`, `tamano`, `orden`) | Igual |
+| `GET /api/v1/maquinas/{codigoInterno}/lecturas/actual` | 200 (o 400/404) última lectura registrada y umbrales actuales del motor | Igual |
+| `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` | 200 `text/event-stream` (o 400/404/503) flujo SSE en tiempo real (`conectado` y `lectura`) | Igual |
 | [Swagger UI](http://localhost:8080/swagger-ui) | 302 a `/swagger-ui/index.html`, luego 200 | 404 |
 | [OpenAPI](http://localhost:8080/v3/api-docs) | 200 con el contrato generado | 404 |
 | [Consulta de ejemplo](http://localhost:8080/api/v1/referencia/maquinas/MOT-01/requisito-manual) | 200 o 404 según el código | 404 |
