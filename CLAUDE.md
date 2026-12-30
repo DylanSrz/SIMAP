@@ -71,6 +71,7 @@ Decisiones registradas en `docs/adr/`:
 - `0006`: frontend en Angular y despliegue en AWS (Amplify Hosting para el frontend, EC2 para los servicios).
 - `0007`: se descartan el auditor de señales MQTT y las órdenes predictivas.
 - `0008`: BCrypt para el administrador semilla con `spring-security-crypto`. [ADR 0008](docs/adr/0008-bcrypt-administrador-semilla.md).
+- `0009` (propuesta): TypeORM para la persistencia de `simap-notifications`. [ADR 0009](docs/adr/0009-typeorm-simap-notifications.md).
 
 ### Reglas de arquitectura hexagonal (obligatorias)
 
