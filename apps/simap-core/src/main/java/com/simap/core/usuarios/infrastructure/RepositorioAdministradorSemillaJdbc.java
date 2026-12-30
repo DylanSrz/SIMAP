@@ -45,7 +45,7 @@ class RepositorioAdministradorSemillaJdbc implements RepositorioAdministradorSem
         }
     }
 
-    private static String diagnosticoSqlState(DataAccessException error) {
+    private static String diagnosticoSqlState(RuntimeException error) {
         // Los mensajes y las causas del controlador pueden revelar datos de la conexión.
         for (Throwable causa = error; causa != null; causa = causa.getCause()) {
             if (causa instanceof SQLException sql) {
@@ -63,11 +63,13 @@ class RepositorioAdministradorSemillaJdbc implements RepositorioAdministradorSem
         try {
             transaccion.executeWithoutResult(estado -> crearBajoBloqueo(nombreCompleto, correo, contrasenaHash));
         } catch (DataAccessException | TransactionException error) {
-            throw new IllegalStateException("No se pudo completar la transacción del administrador semilla");
+            throw new IllegalStateException(
+                    "No se pudo completar la transacción del administrador semilla" + diagnosticoSqlState(error));
         }
     }
 
     private void crearBajoBloqueo(String nombreCompleto, String correo, String contrasenaHash) {
+        // Se sanitizan los fallos JDBC antes de que Spring pueda registrarlos al revertir.
         try {
             // El rol ya existe antes del primer usuario y sirve de bloqueo común a todos los arranques.
             long rolId = jdbc.queryForObject(
@@ -80,10 +82,11 @@ class RepositorioAdministradorSemillaJdbc implements RepositorioAdministradorSem
         } catch (EmptyResultDataAccessException error) {
             throw new IllegalStateException("Falta el rol ADMINISTRADOR para crear el administrador semilla");
         } catch (DuplicateKeyException error) {
-            throw new IllegalStateException("Conflicto de clave única al crear el administrador semilla");
+            throw new IllegalStateException(
+                    "Conflicto de clave única al crear el administrador semilla" + diagnosticoSqlState(error));
         } catch (DataAccessException error) {
-            // Spring puede registrar la excepción al revertir. El detalle JDBC podría incluir la fila rechazada.
-            throw new IllegalStateException("No se pudo completar la creación del administrador semilla");
+            throw new IllegalStateException(
+                    "No se pudo completar la creación del administrador semilla" + diagnosticoSqlState(error));
         }
     }
 

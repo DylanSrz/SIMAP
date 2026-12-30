@@ -4,6 +4,7 @@ import com.simap.core.usuarios.application.RepositorioAdministradorSemilla;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,9 +14,12 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementSetter;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -30,9 +34,13 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Testcontainers
@@ -93,13 +101,93 @@ class RepositorioAdministradorSemillaJdbcTest {
                 .hasNoCause();
     }
 
+    @ParameterizedTest
+    @CsvSource(value = {"55P03, ' (SQLState 55P03)'", ", ''", "'55P03 con detalle sensible', ''"})
+    void sanitizaElFalloAlBloquearElRol(String estado, String diagnosticoEsperado) {
+        var jdbcSimulado = mock(JdbcTemplate.class);
+        var gestor = gestorConTransaccion();
+        when(jdbcSimulado.queryForObject(contains("FOR UPDATE"), eq(Long.class), eq("ADMINISTRADOR")))
+                .thenThrow(falloJdbc(estado));
+        var adaptador = new RepositorioAdministradorSemillaJdbc(jdbcSimulado, gestor);
+
+        assertThatThrownBy(() -> adaptador.crearActivoSiNoExiste(NOMBRE, CORREO, HASH))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("No se pudo completar la creación del administrador semilla" + diagnosticoEsperado)
+                .hasNoCause();
+        verify(gestor).rollback(any());
+    }
+
+    @Test
+    void conservaElSqlStateSiLaInsercionFallaPorPermisosInsuficientes() {
+        var jdbcSimulado = mock(JdbcTemplate.class);
+        var gestor = gestorConTransaccion();
+        when(jdbcSimulado.queryForObject(contains("FOR UPDATE"), eq(Long.class), eq("ADMINISTRADOR")))
+                .thenReturn(1L);
+        when(jdbcSimulado.queryForObject(contains("SELECT EXISTS"), eq(Boolean.class), eq("ADMINISTRADOR")))
+                .thenReturn(false);
+        when(jdbcSimulado.update(contains("INSERT INTO usuario"), any(PreparedStatementSetter.class)))
+                .thenThrow(falloJdbc("42501"));
+        var adaptador = new RepositorioAdministradorSemillaJdbc(jdbcSimulado, gestor);
+
+        assertThatThrownBy(() -> adaptador.crearActivoSiNoExiste(NOMBRE, CORREO, HASH))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("No se pudo completar la creación del administrador semilla (SQLState 42501)")
+                .hasNoCause();
+        verify(gestor).rollback(any());
+    }
+
+    @Test
+    void conservaElSqlStateSiFallaLaConfirmacionDeLaTransaccion() {
+        var jdbcSimulado = mock(JdbcTemplate.class);
+        var gestor = gestorConTransaccion();
+        when(jdbcSimulado.queryForObject(contains("FOR UPDATE"), eq(Long.class), eq("ADMINISTRADOR")))
+                .thenReturn(1L);
+        when(jdbcSimulado.queryForObject(contains("SELECT EXISTS"), eq(Boolean.class), eq("ADMINISTRADOR")))
+                .thenReturn(true);
+        doThrow(new TransactionSystemException("detalle sensible de confirmación", falloJdbc("08006")))
+                .when(gestor).commit(any());
+        var adaptador = new RepositorioAdministradorSemillaJdbc(jdbcSimulado, gestor);
+
+        assertThatThrownBy(() -> adaptador.crearActivoSiNoExiste(NOMBRE, CORREO, HASH))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("No se pudo completar la transacción del administrador semilla (SQLState 08006)")
+                .hasNoCause();
+    }
+
+    @Test
+    void conservaUnSoloSqlStateSiFallaLaConsultaBajoElBloqueo() {
+        var jdbcSimulado = mock(JdbcTemplate.class);
+        var gestor = gestorConTransaccion();
+        when(jdbcSimulado.queryForObject(contains("FOR UPDATE"), eq(Long.class), eq("ADMINISTRADOR")))
+                .thenReturn(1L);
+        when(jdbcSimulado.queryForObject(contains("SELECT EXISTS"), eq(Boolean.class), eq("ADMINISTRADOR")))
+                .thenThrow(falloJdbc("42501"));
+        var adaptador = new RepositorioAdministradorSemillaJdbc(jdbcSimulado, gestor);
+
+        assertThatThrownBy(() -> adaptador.crearActivoSiNoExiste(NOMBRE, CORREO, HASH))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("No se pudo consultar la existencia de administradores (SQLState 42501)")
+                .hasNoCause();
+        verify(gestor).rollback(any());
+    }
+
+    private static PlatformTransactionManager gestorConTransaccion() {
+        var gestor = mock(PlatformTransactionManager.class);
+        when(gestor.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        return gestor;
+    }
+
     private static RepositorioAdministradorSemillaJdbc repositorioConFalloDeConsulta(String estado) {
         var jdbcSimulado = mock(JdbcTemplate.class);
+        when(jdbcSimulado.queryForObject(anyString(), eq(Boolean.class), eq("ADMINISTRADOR")))
+                .thenThrow(falloJdbc(estado));
+        return new RepositorioAdministradorSemillaJdbc(jdbcSimulado, mock(PlatformTransactionManager.class));
+    }
+
+    private static DataAccessResourceFailureException falloJdbc(String estado) {
         var falloDeRed = new IllegalStateException("host y credenciales ficticias de conexión");
         var falloSql = new SQLException("detalle sensible del controlador", estado, falloDeRed);
-        when(jdbcSimulado.queryForObject(anyString(), eq(Boolean.class), eq("ADMINISTRADOR")))
-                .thenThrow(new DataAccessResourceFailureException("datos sensibles de JDBC", falloSql));
-        return new RepositorioAdministradorSemillaJdbc(jdbcSimulado, mock(PlatformTransactionManager.class));
+        return new DataAccessResourceFailureException("datos sensibles de JDBC", falloSql);
     }
 
     @Test
@@ -179,7 +267,7 @@ class RepositorioAdministradorSemillaJdbcTest {
         try {
             assertThatThrownBy(() -> repositorio.crearActivoSiNoExiste("Usuario existente", "otro@example.org", HASH))
                     .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("Conflicto de clave única al crear el administrador semilla")
+                    .hasMessage("Conflicto de clave única al crear el administrador semilla (SQLState 23505)")
                     .hasNoCause();
 
             assertThat(jdbc.queryForMap("SELECT * FROM usuario")).isEqualTo(original);
