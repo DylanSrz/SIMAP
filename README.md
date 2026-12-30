@@ -33,6 +33,8 @@ SIMAP usa una **arquitectura de microservicios desacoplados** (5 microservicios)
 
 Decisiones de arquitectura en [`docs/adr`](docs/adr) y contrato de eventos en [`docs/eventos.md`](docs/eventos.md).
 
+Investigación de plataformas similares en [`docs/diseno/72-plataformas-similares.md`](docs/diseno/72-plataformas-similares.md).
+
 ## Estructura
 
 ```
@@ -41,7 +43,7 @@ apps/simap-notifications   NestJS, hexagonal
 apps/web                   frontend en Angular
 hardware                   código del ESP32 y simulador de lecturas
 infra                      docker-compose y configuración de AWS
-docs                       ADRs, contrato de eventos, casos de prueba, uso de IA
+docs                       ADRs, contrato de eventos, diseño, casos de prueba, uso de IA
 .github                    plantillas, CODEOWNERS y workflows de CI
 ```
 
