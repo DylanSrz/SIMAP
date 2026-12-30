@@ -1,16 +1,16 @@
 # ADR 0008: BCrypt para el administrador semilla de simap-core
 
-- Estado: propuesta, pendiente de aprobación del equipo
+- Estado: aceptada
 - Fecha: 2026-12-29
 - Relacionada con: [issue #100](https://github.com/DylanSrz/SIMAP/issues/100), [PR #103](https://github.com/DylanSrz/SIMAP/pull/103) e [issue #31](https://github.com/DylanSrz/SIMAP/issues/31)
 
 ## Contexto
 
-La inicialización del administrador semilla requiere generar un hash de contraseña que pueda verificarse en el futuro inicio de sesión. PostgreSQL recibe únicamente ese hash. Falta la confirmación explícita del equipo sobre este ADR y la incorporación de la dependencia.
+La inicialización del administrador semilla requiere generar un hash de contraseña que pueda verificarse en el futuro inicio de sesión. PostgreSQL recibe únicamente ese hash. El equipo aprobó el uso de BCrypt y la incorporación de `spring-security-crypto`. [Confirmación de Dylan en la PR #103](https://github.com/DylanSrz/SIMAP/pull/103#discussion_r5092193672).
 
 ## Decisión
 
-Se propone formalizar el uso de `spring-security-crypto`, ya incorporada en la rama de la issue #100 y con versión gestionada por Spring Boot. Este módulo proporciona `BCryptPasswordEncoder` y permite limitar el alcance a la generación del hash, dejando la integración completa de Spring Security para el trabajo de autenticación.
+Se adopta `spring-security-crypto`, con versión gestionada por Spring Boot. Este módulo proporciona `BCryptPasswordEncoder` y permite limitar el alcance a la generación del hash, dejando la integración completa de Spring Security para el trabajo de autenticación.
 
 El caso de uso depende del puerto `GeneradorHashContrasena`. El adaptador de infraestructura lo implementa con BCrypt, sal aleatoria y un coste inicial de 12.
 
