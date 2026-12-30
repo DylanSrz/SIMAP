@@ -15,13 +15,6 @@ public class ProcesarLecturaMqttServicio implements ProcesarLecturaMqtt {
     public ProcesarLecturaMqttServicio(
             RepositorioMaquinasLectura repositorioMaquinas,
             RepositorioDispositivosIot repositorioDispositivos,
-            RepositorioLecturas repositorioLecturas) {
-        this(repositorioMaquinas, repositorioDispositivos, repositorioLecturas, PublicadorLecturasEnVivo.SIN_ACCION);
-    }
-
-    public ProcesarLecturaMqttServicio(
-            RepositorioMaquinasLectura repositorioMaquinas,
-            RepositorioDispositivosIot repositorioDispositivos,
             RepositorioLecturas repositorioLecturas,
             PublicadorLecturasEnVivo publicadorLecturas) {
         if (repositorioMaquinas == null) {

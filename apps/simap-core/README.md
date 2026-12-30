@@ -84,6 +84,37 @@ SPRING_PROFILES_ACTIVE=prod SERVER_PORT=8081 "$JAVA_HOME/bin/java" -jar target/s
 
 Los enlaces usan el puerto predeterminado. Actuator solo publica `health` y en `prod` omite los detalles internos. Swagger, OpenAPI y el ejemplo se habilitan con `dev` y quedan desactivados si también se activa `prod`. En desarrollo, springdoc sirve los recursos de la interfaz bajo `/swagger-ui/**`.
 
+## Consumo del stream de lecturas en tiempo real (SSE)
+
+El endpoint `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` expone un flujo **Server-Sent Events (`text/event-stream`)** con cabeceras `Cache-Control: no-cache` y `X-Accel-Buffering: no`. Al apagarse el servicio, `BrokerLecturasSse` implementa `SmartLifecycle` en fase superior al apagado ordenado del servidor web para cerrar de inmediato todos los streams abiertos.
+
+### Eventos emitidos
+
+| Evento | Cuándo se envía | Campos del payload JSON (`data`) |
+| --- | --- | --- |
+| `conectado` | Inmediatamente al abrir o reabrir el stream (incluye `retry: 3000`) | `codigoInterno`, `estadoMaquina`, `umbrales` (`temperaturaAlertaC`, `temperaturaCriticaC`, `humedadMaximaPct`) y `lectura` (última lectura registrada o `null`) |
+| `lectura` | Cada vez que se confirma en PostgreSQL (`afterCommit`) una lectura MQTT nueva del motor (incluye `id: <deviceId>:<epochMs>`) | `deviceId`, `codigoMotor`, `temperaturaC`, `humedadRelativaPct`, `registradoEn`, `recibidoEn`, `origen`, `fueraDeRango`, `extra` |
+| `:keep-alive` | Comentario SSE cada 25 s (`SIMAP_LECTURAS_SSE_HEARTBEAT_MS`) | Sin payload; mantiene viva la conexión tras proxies/ALB |
+
+### Reconexión y recuperación de huecos (referencia para `#81`)
+
+- Cada conexión SSE expira a los **5 minutos** por defecto (`SIMAP_LECTURAS_SSE_TIMEOUT_MS=300000`) y el cliente reconecta automáticamente a los **3 s** (`retry: 3000`).
+- El servidor **no** reenvía eventos perdidos usando la cabecera `Last-Event-ID`.
+- Para no perder puntos en la gráfica en vivo durante una reconexión (por ejemplo con lecturas cada 2 s), al recibir el evento `conectado` tras reconectar se recomienda pedir el histórico desde la última marca temporal vista:
+
+```text
+GET /api/v1/maquinas/{codigoInterno}/lecturas?desde=<ultimaRegistradoEn>&orden=ASC
+```
+
+y deduplicar las lecturas en el cliente usando el par `(deviceId, registradoEn)`.
+
+### Respuestas de error y autenticación pendiente
+
+- `400`: código de motor en blanco o mayor a 50 caracteres (JSON `{"mensaje": "..."}`).
+- `404`: máquina inexistente.
+- `503`: se alcanzó el límite de conexiones simultáneas por motor (`SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES`) o el servicio está apagándose ordenadamente.
+- **Autenticación (`#31` / `#33`):** el permiso objetivo de todos los `GET` de lecturas es `MAQUINA_VER`. Dado que el API nativo `EventSource` del navegador no permite enviar la cabecera `Authorization: Bearer`, en `#33` deberá acordarse con frontend el mecanismo de autenticación del stream (por ejemplo, cookie `HttpOnly`, ticket efímero de suscripción o cliente `fetch` streaming en Angular).
+
 ## Administrador semilla
 
 Configura estas variables en el entorno del proceso de `simap-core` antes del primer arranque si todavía no existe un usuario con el rol `ADMINISTRADOR`.

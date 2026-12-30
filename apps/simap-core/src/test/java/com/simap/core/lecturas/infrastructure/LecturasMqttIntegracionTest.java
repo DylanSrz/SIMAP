@@ -2,6 +2,7 @@ package com.simap.core.lecturas.infrastructure;
 
 import com.simap.core.SoportePostgresTest;
 import com.simap.core.lecturas.application.ProcesarLecturaMqttServicio;
+import com.simap.core.lecturas.application.PublicadorLecturasEnVivo;
 import com.simap.core.lecturas.application.RepositorioDispositivosIot;
 import com.simap.core.lecturas.application.RepositorioLecturas;
 import com.simap.core.lecturas.application.RepositorioMaquinasLectura;
@@ -450,7 +451,8 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
         var servicioConFallo = new ProcesarLecturaMqttServicio(
                 repositorioMaquinas,
                 dispositivosConFalloEnActividad,
-                repositorioLecturas);
+                repositorioLecturas,
+                PublicadorLecturasEnVivo.SIN_ACCION);
         var lectura = new LecturaSensor(
                 "esp32-tx-001",
                 "MOT-001",

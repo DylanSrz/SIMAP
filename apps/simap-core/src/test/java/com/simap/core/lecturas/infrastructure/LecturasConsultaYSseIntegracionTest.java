@@ -284,6 +284,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
         enviarLectura("MOT-001", "esp32-mot-001", "73.40", "61.20", "2026-12-27T18:01:00Z");
         enviarLectura("MOT-001", "esp32-mot-001", "73.40", "61.20", "2026-12-27T18:01:00Z");
 
+        brokerSse.vaciarColaDifusion();
         brokerSse.completarSuscriptoresDe("MOT-001");
 
         MvcResult completado = mvc.perform(asyncDispatch(flujo))
@@ -338,6 +339,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
         assertThat(resultado).isNotNull();
         assertThat(resultado.estado()).isEqualTo(ProcesarLecturaMqtt.Estado.ACEPTADA);
 
+        brokerSse.vaciarColaDifusion();
         brokerSse.completarSuscriptoresDe("MOT-001");
         MvcResult completado = mvc.perform(asyncDispatch(flujo))
                 .andExpect(status().isOk())

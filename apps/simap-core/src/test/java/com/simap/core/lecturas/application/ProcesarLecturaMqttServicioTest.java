@@ -227,11 +227,11 @@ class ProcesarLecturaMqttServicioTest {
     @Test
     void rechazaDependenciasOLecturaNula() {
         assertThrows(IllegalArgumentException.class,
-                () -> new ProcesarLecturaMqttServicio(null, dispositivos, lecturas));
+                () -> new ProcesarLecturaMqttServicio(null, dispositivos, lecturas, publicadasEnVivo::add));
         assertThrows(IllegalArgumentException.class,
-                () -> new ProcesarLecturaMqttServicio(maquinas, null, lecturas));
+                () -> new ProcesarLecturaMqttServicio(maquinas, null, lecturas, publicadasEnVivo::add));
         assertThrows(IllegalArgumentException.class,
-                () -> new ProcesarLecturaMqttServicio(maquinas, dispositivos, null));
+                () -> new ProcesarLecturaMqttServicio(maquinas, dispositivos, null, publicadasEnVivo::add));
         assertThrows(IllegalArgumentException.class,
                 () -> new ProcesarLecturaMqttServicio(maquinas, dispositivos, lecturas, null));
         assertThrows(IllegalArgumentException.class,
