@@ -137,6 +137,15 @@ class BrokerLecturasSse implements DisposableBean {
                 .sum();
     }
 
+    void completarSuscriptoresDe(String codigoInterno) {
+        Set<SseEmitter> emisores = suscriptoresPorMotor.remove(codigoInterno);
+        if (emisores != null) {
+            for (SseEmitter emisor : emisores) {
+                completarSinError(emisor);
+            }
+        }
+    }
+
     @Override
     public void destroy() {
         if (planificadorHeartbeat != null) {
