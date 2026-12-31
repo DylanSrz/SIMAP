@@ -10,7 +10,7 @@ SIMAP requiere un token de acceso que represente la identidad del usuario, sus c
 
 ## Dependencias
 
-Se usa `spring-security-oauth2-jose` con la versión gestionada por Spring Boot. Proporciona `JwtEncoder` y `JwtDecoder` con Nimbus como dependencia transitiva. Se consideró `spring-boot-starter-oauth2-resource-server` para atender solicitudes Bearer en la cadena HTTP. Su integración se revisará en la etapa de seguridad HTTP. También se consideró Nimbus directo, que trasladaría al proyecto más configuración JOSE y manejo de errores. El módulo JOSE permite configurar y probar la emisión y la validación manteniendo el comportamiento HTTP actual.
+La emisión y validación usan `JwtEncoder` y `JwtDecoder` de `spring-security-oauth2-jose`, con Nimbus como dependencia transitiva. Durante la etapa JWT se declaró JOSE directamente para probarlo sin activar la seguridad HTTP. El [ADR 0010](0010-login-y-autorizacion-http.md) incorpora `spring-boot-starter-oauth2-resource-server`, gestionado por Spring Boot, y deja JOSE como dependencia transitiva del starter. También se consideró Nimbus directo, que trasladaría al proyecto más configuración JOSE y manejo de errores.
 
 ## Firma y claves
 
@@ -30,4 +30,4 @@ Se fija HS256 en emisión y validación bajo el supuesto de que solo `simap-core
 
 El decodificador exige firma HS256, emisor y audiencia previstos, un sujeto válido y tipos correctos. Las fechas deben tener precisión entera en segundos y conservar el valor firmado al decodificarse. Se verifica que la emisión haya ocurrido, que la expiración sea posterior a la emisión y que la diferencia esté dentro de la vigencia configurada. Se respeta `nbf` si viene presente. El token se rechaza a partir del instante exacto de `exp`. Emisor y verificador usan un `Clock` y requieren relojes sincronizados en despliegue.
 
-Los tokens son autocontenidos y se validan localmente sin consultas a PostgreSQL. Los permisos y los estados del usuario o rol pueden quedar desactualizados durante la vigencia de un token emitido. Esta etapa carece de renovación y revocación individual. El recambio de clave invalida todos los tokens firmados con la anterior.
+Los tokens son autocontenidos y se validan localmente sin consultas a PostgreSQL. Los permisos y los estados del usuario o rol pueden quedar desactualizados durante la vigencia de un token emitido. El contrato de la HU carece de renovación y revocación individual.

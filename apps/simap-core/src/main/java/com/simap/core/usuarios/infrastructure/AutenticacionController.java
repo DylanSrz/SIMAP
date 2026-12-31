@@ -46,7 +46,7 @@ class AutenticacionController {
     @PostMapping(value = "/api/auth/login", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Inicia sesión con correo y contraseña",
-            description = "Acepta un cuerpo JSON de hasta 4096 bytes.",
+            description = "Acepta un cuerpo JSON de hasta 4096 bytes. Las respuestas del login incluyen Cache-Control: no-store.",
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
                     content = @Content(schema = @Schema(implementation = Credenciales.class))))
     @SecurityRequirements
@@ -58,6 +58,8 @@ class AutenticacionController {
             content = @Content(schema = @Schema(implementation = ErrorRespuesta.class)))
     @ApiResponse(responseCode = "413", description = "El cuerpo supera el tamaño permitido",
             content = @Content(schema = @Schema(implementation = ErrorRespuesta.class)))
+    @ApiResponse(responseCode = "415", description = "El tipo de contenido debe ser application/json",
+            content = @Content)
     @ApiResponse(responseCode = "500", description = "Fallo operativo al iniciar sesión",
             content = @Content(schema = @Schema(implementation = ErrorRespuesta.class)))
     ResponseEntity<?> iniciarSesion(HttpServletRequest solicitud) {

@@ -44,6 +44,7 @@ class PerfilDevTest extends SoportePostgresTest {
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
                 .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['200']").exists())
                 .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['413']").exists())
+                .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['415']").exists())
                 .andExpect(jsonPath("$.paths['/api/auth/login'].post.security").isEmpty())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath(respuestas + "['200'].content['application/json'].schema").exists())

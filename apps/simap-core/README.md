@@ -4,7 +4,7 @@ Backend de SIMAP con Java 21 y Spring Boot 3.5.16. Un único proyecto Maven cont
 
 ## Ejecutar desde la raíz del repositorio
 
-Instala un **JDK 21** y apunta `JAVA_HOME` a su directorio. La primera ejecución necesita acceso a Maven Central. El Wrapper 3.3.4 descarga Maven 3.9.16 y comprueba el SHA-256 de la distribución. Para ejecutar las pruebas de integración (`verify`) se requiere **Docker** activo (Testcontainers levanta `postgres:16-alpine`), y para arrancar el servicio localmente debes tener PostgreSQL en marcha (por ejemplo con `infra/docker-compose.yml`) y las variables de entorno configuradas.
+Instala un **JDK 21** y apunta `JAVA_HOME` a su directorio. La primera ejecución necesita acceso a Maven Central. El Wrapper 3.3.4 descarga Maven 3.9.16 y comprueba el SHA-256 de la distribución. Para ejecutar las pruebas de integración (`verify`) se requiere **Docker** activo (Testcontainers levanta `postgres:16-alpine`). Antes de arrancar el servicio localmente, prepara PostgreSQL y las [variables de entorno](#perfiles-y-entorno), incluido el [secreto JWT](#configurar-el-secreto-jwt).
 
 En PowerShell ejecuta estos comandos.
 
@@ -57,7 +57,9 @@ Para un arranque local desde Git Bash, genera un secreto y expórtalo en la mism
 export SIMAP_JWT_SECRET="$(openssl rand -base64 32)"
 ```
 
-Para conservar los tokens entre reinicios locales, guarda la clave en un almacén de secretos o en un `.env` ignorado por Git. En despliegue, configura el secreto mediante el mecanismo del entorno y usa una clave distinta por ambiente. Cambiar la clave invalida los tokens que usaban la anterior. El proceso rechaza una clave ausente o inválida al arrancar.
+Para conservar los tokens entre reinicios locales, guarda la clave en un almacén de secretos o en un `.env` ignorado por Git. El Compose versionado prepara PostgreSQL y otros servicios de apoyo. Suministra `SIMAP_JWT_SECRET` directamente al proceso que arranca `simap-core`. Una clave ausente o inválida impide arrancar en cualquier perfil. Las pruebas locales y el CI usan sus propias claves efímeras.
+
+En cada destino de despliegue, confirma que el mecanismo de secretos entrega una clave distinta por ambiente y la misma clave a las réplicas del ambiente. Publica el login y las rutas Bearer detrás de HTTPS. Cambiar la clave invalida los tokens que usaban la anterior.
 
 [ADR 0009 sobre emisión y validación de JWT](../../docs/adr/0009-jwt-simap-core.md).
 
@@ -121,13 +123,18 @@ Para las rutas protegidas, envía `Authorization: Bearer <token>`. En Swagger UI
 | `GET /api/v1/referencia/maquinas/{codigo}/requisito-manual`, `GET /api/v1/lecturas/recientes` | `MAQUINA_VER` en `dev & !prod`, 404 fuera de ese perfil |
 | Otras solicitudes | Denegadas por defecto |
 
-Las rutas protegidas devuelven `400` para errores clasificados por Spring Security como `invalid_request`, `401` si falta el Bearer o si se clasifica como `invalid_token`, incluido un token vencido, y `403` si el token válido carece del permiso. Estas respuestas llevan `WWW-Authenticate: Bearer`. Los fallos operativos del login o de la validación Bearer responden `500` con un mensaje genérico y se registran como eventos sanitizados. Los JWT vigentes conservan los permisos del momento de emisión. Consulta el [ADR 0010](../../docs/adr/0010-login-y-autorizacion-http.md).
+Las rutas protegidas devuelven `400` para errores clasificados por Spring Security como `invalid_request`, `401` si falta el Bearer o si se clasifica como `invalid_token`, incluido un token vencido, y `403` si el token válido carece del permiso. Estas respuestas llevan `WWW-Authenticate: Bearer`. Los fallos operativos del login o de la validación Bearer responden `500` con un mensaje genérico y se registran como eventos sanitizados. Consulta el [ADR 0010](../../docs/adr/0010-login-y-autorizacion-http.md).
 
-El Compose versionado prepara PostgreSQL y otros servicios de apoyo. Inyecta `SIMAP_JWT_SECRET` en el proceso que arranca simap-core, ya sea desde la terminal local o mediante los secretos del despliegue. Los contextos de prueba generan su propia clave efímera.
+### Límites operativos del login
+
+- La consulta normaliza en Java con `Locale.ROOT` y lee ID y correo por lotes. Puede recorrer toda la tabla de usuarios por intento. El tamaño de lote acota el trabajo en memoria del cliente JDBC por lectura, mientras que el coste total crece con el número de cuentas. El diseño prioriza reconocer la misma equivalencia de Unicode que el administrador semilla, aun cuando `LOWER` de PostgreSQL difiera.
+- Antes de habilitar el login sobre datos preexistentes, revisa con la HU #32 las colisiones mediante la misma normalización Java, incluyendo cuentas inactivas. Usa un inventario autorizado de solo lectura y reporta conteos sin divulgar correos. El login rechaza cuentas ambiguas. Testcontainers demostró que esas colisiones son posibles, y la existencia de casos reales queda por comprobar. Una búsqueda indexada requiere sanear los conflictos y acordar la unicidad canónica en las escrituras con #32.
+- El límite de 4096 bytes acota el cuerpo por solicitud. La comparación ficticia BCrypt de coste 12 evita omitir el trabajo BCrypt en los rechazos sin hash utilizable, aunque el coste del hash almacenado y la consulta pueden producir diferencias de tiempo. La aplicación carece de limitación de intentos. Para exponer el login a Internet, confirma los controles de abuso y la capacidad del entorno.
+- Los JWT autocontenidos conservan los permisos emitidos hasta `exp`. Cambios de permisos o desactivaciones posteriores surten efecto en el siguiente login, mientras que el token vigente puede seguir autorizando solicitudes. Consulta el [ADR 0009](../../docs/adr/0009-jwt-simap-core.md).
 
 ## Consumo del stream de lecturas en tiempo real (SSE)
 
-El endpoint `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` expone un flujo **Server-Sent Events (`text/event-stream`)** con cabeceras `Cache-Control: no-cache` y `X-Accel-Buffering: no`. Al apagarse el servicio, `BrokerLecturasSse` implementa `SmartLifecycle` en fase superior al apagado ordenado del servidor web para cerrar de inmediato todos los streams abiertos.
+El endpoint `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` expone un flujo **Server-Sent Events (`text/event-stream`)** con cabeceras `Cache-Control: no-cache` y `X-Accel-Buffering: no`. Al apagarse el servicio, `BrokerLecturasSse` inicia el cierre de streams antes de que el servidor web espere a las solicitudes activas.
 
 ### Eventos emitidos
 
@@ -150,7 +157,7 @@ const respuesta = await fetch(
 
 - Si recibe `401`, el cliente debe obtener un token vigente mediante el login antes de volver a suscribirse. Ante `403`, informa que falta `MAQUINA_VER` y detiene los reintentos con esos permisos.
 - Con `200`, lee `respuesta.body` de forma incremental. Decodifica UTF-8 conservando líneas entre fragmentos, separa los eventos por líneas en blanco e ignora comentarios como `:keep-alive`. Procesa `conectado` y `lectura` y aplica `retry: 3000` en el bucle de reconexión ante un fin de flujo o un corte recuperable, siempre con un JWT vigente.
-- El plazo para admitir eventos es el menor entre el timeout SSE, de **5 minutos** por defecto, y la vigencia restante del JWT. Al vencer, el broker libera la plaza sin esperar a que terminen otras escrituras y conserva el `200` previo. Una escritura admitida puede seguir en curso o en tránsito y demorar el cierre de su conexión. Los cierres se procesan fuera del planificador. Si la cola de cierres se satura, el timeout del contenedor termina la respuesta.
+- El timeout del emisor es el menor entre el timeout SSE, de **5 minutos** por defecto, y la vigencia restante del JWT. Antes de cada envío se comprueba `exp`. Al vencer, el broker libera la plaza sin esperar otras escrituras y conserva el `200` previo. Una escritura admitida puede seguir en curso o en tránsito y demorar el cierre de su conexión. Si la cola de cierres se satura, el timeout del contenedor termina la respuesta. El límite por motor cuenta suscripciones registradas y una conexión retirada puede seguir pendiente de cierre.
 - Tras reconectar, consulta el histórico paginado con el mismo Bearer, desde la última marca temporal guardada antes de la desconexión. El contrato de recuperación usa histórico. El servidor no reenvía los eventos por `Last-Event-ID`.
 
 ```text

@@ -21,4 +21,4 @@ El responsable de la HU incorpora el login y una política temporal para las rut
 
 La apertura SSE exige Bearer válido y `MAQUINA_VER`. El [ADR 0011](0011-vigencia-jwt-sse.md) define el cierre al expirar el JWT y el contrato del cliente SSE. Los JWT autocontenidos conservan los permisos del momento de emisión hasta el vencimiento.
 
-El proceso de simap-core requiere `SIMAP_JWT_SECRET` incluso si solo se usa para comprobar salud. El Compose de infraestructura versionado arranca servicios de apoyo. El entorno que ejecuta Java debe aprovisionar el secreto de simap-core por separado. Las pruebas y el CI usan claves efímeras desde la configuración de pruebas.
+La búsqueda de correos y los límites ante intentos abusivos se documentan en el [README de simap-core](../../apps/simap-core/README.md#límites-operativos-del-login). El aprovisionamiento de `SIMAP_JWT_SECRET` es un requisito de arranque, incluido el uso de Actuator para comprobar salud.

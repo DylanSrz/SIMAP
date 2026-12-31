@@ -27,7 +27,7 @@ import java.time.format.DateTimeParseException;
 
 /**
  * Endpoints de consulta de lecturas históricas, lectura actual y flujo en tiempo real (SSE) por motor.
- * Los tres GET requieren MAQUINA_VER. La suscripción termina como máximo al vencer el JWT autenticado.
+ * Los tres GET requieren MAQUINA_VER. El vencimiento del JWT limita la admisión de eventos SSE.
  */
 @RestController
 class LecturasMotorController {
@@ -115,16 +115,17 @@ class LecturasMotorController {
     @Operation(
             summary = "Suscribe a las lecturas en tiempo real de un motor mediante Server-Sent Events (SSE)",
             description = "Envía un evento inicial 'conectado' con el estado actual del motor y luego un evento "
-                    + "'lectura' cada vez que ingresa una lectura MQTT válida y confirmada en PostgreSQL.")
+                    + "'lectura' cada vez que se confirma en PostgreSQL una lectura MQTT válida. "
+                    + "El JWT autenticado limita la vigencia de la suscripción.")
     @ApiResponse(
             responseCode = "200",
             description = "Flujo SSE activo con eventos 'conectado' y 'lectura'",
             content = @Content(mediaType = MediaType.TEXT_EVENT_STREAM_VALUE))
-    @ApiResponse(responseCode = "400", description = "Código interno de máquina inválido")
+    @ApiResponse(responseCode = "400", description = "Código de máquina inválido o solicitud Bearer inválida")
     @ApiResponse(responseCode = "401", description = "Bearer ausente, inválido o vencido antes de abrir el stream")
     @ApiResponse(responseCode = "403", description = "Falta el permiso MAQUINA_VER")
     @ApiResponse(responseCode = "404", description = "Código interno de máquina desconocido", content = @Content)
-    @ApiResponse(responseCode = "503", description = "Límite de conexiones SSE simultáneas alcanzado para el motor")
+    @ApiResponse(responseCode = "503", description = "Límite de conexiones SSE alcanzado o servicio en apagado")
     ResponseEntity<?> suscribirStream(@PathVariable String codigoInterno,
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
         if (jwt == null || jwt.getExpiresAt() == null) {
