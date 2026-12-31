@@ -98,6 +98,33 @@ SPRING_PROFILES_ACTIVE=prod SERVER_PORT=8081 "$JAVA_HOME/bin/java" -jar target/s
 
 Los enlaces usan el puerto predeterminado. Actuator solo publica `health` y en `prod` omite los detalles internos. Swagger, OpenAPI y el ejemplo se habilitan con `dev` y quedan desactivados si también se activa `prod`. En desarrollo, springdoc sirve los recursos de la interfaz bajo `/swagger-ui/**`.
 
+## Login y autorización HTTP
+
+Envía `POST /api/auth/login` con `Content-Type: application/json` y un objeto de hasta 4096 bytes con `correo` y `contrasena` como cadenas. El límite se aplica al leer el cuerpo, con independencia de `Content-Length`. Se normaliza el correo y se verifica la contraseña tal como se recibió. La respuesta `200` contiene `token`, `tipoToken` con valor `Bearer` y `expiraEn` como instante ISO-8601. El login incluye `Cache-Control: no-store`.
+
+| Resultado del login | Respuesta |
+| --- | --- |
+| JSON malformado o campos ausentes o de tipo incorrecto | `400` con un campo `mensaje` |
+| Credenciales rechazadas | `401` con `{"mensaje":"Correo o contraseña incorrectos"}` |
+| Cuerpo superior a 4096 bytes | `413` con `{"mensaje":"El cuerpo de la solicitud supera el tamaño permitido"}` |
+| Tipo de contenido distinto de JSON | `415` |
+| Fallo operativo | `500` con `{"mensaje":"No se pudo iniciar sesión"}` |
+
+Para las rutas protegidas, envía `Authorization: Bearer <token>`. En Swagger UI de desarrollo puedes proporcionar el token mediante **Authorize**.
+
+| Método y ruta | Política transitoria |
+| --- | --- |
+| `POST /api/auth/login`, `GET /actuator/health` | Públicos |
+| `GET /swagger-ui`, `/swagger-ui/**`, `/v3/api-docs`, `/v3/api-docs/**`, `/v3/api-docs.yaml` | Públicos en `dev & !prod`, 404 fuera de ese perfil |
+| `GET /api/v1/maquinas/{codigoInterno}/lecturas`, `/lecturas/actual`, `/lecturas/stream`, `/umbrales` | `MAQUINA_VER` |
+| `PUT /api/v1/maquinas/{codigoInterno}/umbrales` | `MAQUINA_GESTIONAR` |
+| `GET /api/v1/referencia/maquinas/{codigo}/requisito-manual`, `GET /api/v1/lecturas/recientes` | `MAQUINA_VER` en `dev & !prod`, 404 fuera de ese perfil |
+| Otras solicitudes | Denegadas por defecto |
+
+Las rutas protegidas devuelven `400` para errores clasificados por Spring Security como `invalid_request`, `401` si falta el Bearer o si se clasifica como `invalid_token`, incluido un token vencido, y `403` si el token válido carece del permiso. Estas respuestas llevan `WWW-Authenticate: Bearer`. Los fallos operativos del login o de la validación Bearer responden `500` con un mensaje genérico y se registran como eventos sanitizados. Los JWT vigentes conservan los permisos del momento de emisión. Consulta el [ADR 0010](../../docs/adr/0010-login-y-autorizacion-http.md).
+
+El Compose versionado prepara PostgreSQL y otros servicios de apoyo. Inyecta `SIMAP_JWT_SECRET` en el proceso que arranca simap-core, ya sea desde la terminal local o mediante los secretos del despliegue. Los contextos de prueba generan su propia clave efímera.
+
 ## Consumo del stream de lecturas en tiempo real (SSE)
 
 El endpoint `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` expone un flujo **Server-Sent Events (`text/event-stream`)** con cabeceras `Cache-Control: no-cache` y `X-Accel-Buffering: no`. Al apagarse el servicio, `BrokerLecturasSse` implementa `SmartLifecycle` en fase superior al apagado ordenado del servidor web para cerrar de inmediato todos los streams abiertos.
@@ -122,12 +149,12 @@ GET /api/v1/maquinas/{codigoInterno}/lecturas?desde=<ultimaRegistradoEn>&orden=A
 
 y deduplicar las lecturas en el cliente usando el par `(deviceId, registradoEn)`.
 
-### Respuestas de error y autenticación pendiente
+### Respuestas de error y autenticación
 
 - `400`: código de motor en blanco o mayor a 50 caracteres (JSON `{"mensaje": "..."}`).
 - `404`: máquina inexistente.
 - `503`: se alcanzó el límite de conexiones simultáneas por motor (`SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES`) o el servicio está apagándose ordenadamente.
-- **Autenticación (`#31` / `#33`):** el permiso objetivo de todos los `GET` de lecturas es `MAQUINA_VER`. Dado que el API nativo `EventSource` del navegador no permite enviar la cabecera `Authorization: Bearer`, en `#33` deberá acordarse con frontend el mecanismo de autenticación del stream (por ejemplo, cookie `HttpOnly`, ticket efímero de suscripción o cliente `fetch` streaming en Angular).
+- La apertura y cada reconexión requieren un Bearer válido con `MAQUINA_VER`. Un stream ya abierto conserva su timeout actual. El cierre al vencer el JWT y la integración del cliente quedan para la siguiente etapa de #31, dado que `EventSource` nativo no permite enviar la cabecera `Authorization`.
 
 ## Administrador semilla
 

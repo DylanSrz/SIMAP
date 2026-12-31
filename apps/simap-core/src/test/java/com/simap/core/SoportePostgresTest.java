@@ -1,12 +1,16 @@
 package com.simap.core;
 
+import com.simap.core.usuarios.application.EmisorTokenAcceso;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.CompositePropertySource;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
@@ -14,6 +18,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Set;
 
 import static org.springframework.core.env.StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
 
@@ -22,6 +27,17 @@ public abstract class SoportePostgresTest {
 
     private static final String SECRETO_JWT_PRUEBA =
             Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32));
+
+    @Autowired
+    private EmisorTokenAcceso emisorTokenAcceso;
+
+    protected RequestPostProcessor tokenConPermisos(String... permisos) {
+        return solicitud -> {
+            var token = emisorTokenAcceso.emitir(1, Set.of(permisos));
+            solicitud.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token.valor());
+            return solicitud;
+        };
+    }
 
     protected static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>("postgres:16-alpine")

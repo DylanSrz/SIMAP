@@ -1,0 +1,403 @@
+package com.simap.core;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.simap.core.usuarios.application.AutenticarUsuario;
+import com.simap.core.usuarios.application.GeneradorHashContrasena;
+import com.simap.core.usuarios.application.RepositorioIdentidadesAutenticacion;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.SqlArrayValue;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.server.resource.BearerTokenErrors;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("dev")
+@ExtendWith(OutputCaptureExtension.class)
+@Import(SeguridadHttpIntegracionTest.DecodificadorConFallo.class)
+class SeguridadHttpIntegracionTest extends SoportePostgresTest {
+
+    private static final String LOGIN = "/api/auth/login";
+    private static final String MOTOR = "/api/v1/maquinas/MOT-HTTP";
+    private static final String LECTURAS = MOTOR + "/lecturas";
+    private static final String UMBRALES = MOTOR + "/umbrales";
+    private static final String CLAVE_PRUEBA = "  e\u0301\t ";
+    private static final String CORREO_ACTIVO = "activo-http@example.invalid";
+    private static final String CORREO_FALLO = "fallo-http@example.invalid";
+    private static final String TOKEN_FALLO = "token-ficticio-fallo-jose";
+    private static final String TOKEN_SOLICITUD_INVALIDA = "token-ficticio-invalid-request";
+    private static final String VER = "MAQUINA_VER";
+    private static final String GESTIONAR = "MAQUINA_GESTIONAR";
+
+    private final List<Long> usuariosPrueba = new ArrayList<>();
+    private final List<Long> rolesPrueba = new ArrayList<>();
+
+    @Autowired
+    private MockMvc mvc;
+    @Autowired
+    private ObjectMapper mapper;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private GeneradorHashContrasena generador;
+    @Autowired
+    private JwtEncoder codificador;
+    @Autowired
+    private JwtDecoder decodificador;
+    @Autowired
+    private Clock relojJwt;
+
+    @MockitoSpyBean
+    private RepositorioIdentidadesAutenticacion repositorio;
+
+    @MockitoSpyBean
+    private AutenticarUsuario casoDeUso;
+
+    @AfterEach
+    void eliminarDatosPropios() {
+        jdbc.update("DELETE FROM usuario WHERE id = ANY (?)", new SqlArrayValue("bigint", usuariosPrueba.toArray()));
+        jdbc.update("DELETE FROM rol WHERE id = ANY (?)", new SqlArrayValue("bigint", rolesPrueba.toArray()));
+    }
+
+    @Test
+    void iniciaSesionConLaClaveLiteralYEmiteExactamenteLosPermisosPersistidos() throws Exception {
+        long rol = crearRol("LECTOR", true, VER, "ANOMALIA_REPORTAR");
+        long usuario = crearUsuario(CORREO_ACTIVO, rol, true, true, generador.generar(CLAVE_PRUEBA));
+
+        var respuesta = mvc.perform(login("ACTIVO-HTTP@Example.Invalid", CLAVE_PRUEBA)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer credencial-anterior-malformada"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+                .andExpect(jsonPath("$.tipoToken").value("Bearer"))
+                .andExpect(resultado -> assertNull(resultado.getRequest().getSession(false)))
+                .andReturn().getResponse();
+        var cuerpo = mapper.readTree(respuesta.getContentAsString());
+        assertThat(cuerpo.properties()).extracting(Map.Entry::getKey)
+                .containsExactlyInAnyOrder("token", "tipoToken", "expiraEn");
+        String token = cuerpo.path("token").textValue();
+        var jwt = decodificador.decode(token);
+        assertThat(jwt.getSubject()).isEqualTo(Long.toString(usuario));
+        assertThat(jwt.getClaimAsStringList("permisos")).containsExactlyInAnyOrder(VER, "ANOMALIA_REPORTAR");
+        assertThat(Instant.parse(cuerpo.path("expiraEn").textValue())).isEqualTo(jwt.getExpiresAt());
+
+        mvc.perform(get(LECTURAS).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isNotFound());
+        mvc.perform(put(UMBRALES).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void todosLosRechazosDeCredencialesTienenElMismoEstadoYCuerpo(CapturedOutput salida) throws Exception {
+        String hash = generador.generar(CLAVE_PRUEBA);
+        long activo = crearRol("ACTIVO", true, VER);
+        long inactivo = crearRol("INACTIVO", false, VER);
+        crearUsuario(CORREO_ACTIVO, activo, true, true, hash);
+        crearUsuario("pendiente-http@example.invalid", activo, false, false, null);
+        crearUsuario("desactivado-http@example.invalid", activo, false, true, hash);
+        crearUsuario("rol-inactivo-http@example.invalid", inactivo, true, true, hash);
+        crearUsuario("ambiguo-http@example.invalid", activo, true, true, hash);
+        crearUsuario("Ambiguo-HTTP@example.invalid", activo, false, false, null);
+
+        String rechazo = comprobarRechazo(login(CORREO_ACTIVO, "contraseña distinta"));
+        for (String correo : List.of("inexistente-http@example.invalid", "pendiente-http@example.invalid",
+                "desactivado-http@example.invalid", "rol-inactivo-http@example.invalid", "ambiguo-http@example.invalid")) {
+            assertThat(comprobarRechazo(login(correo, CLAVE_PRUEBA))).isEqualTo(rechazo);
+        }
+        assertThat(salida.getAll()).doesNotContain("Fallo operativo al procesar el inicio de sesión");
+    }
+
+    @Test
+    void aceptaUnJsonValidoDeExactamente4096Bytes() throws Exception {
+        comprobarRechazo(post(LOGIN).contentType(MediaType.APPLICATION_JSON).content(cuerpoDeTamano(4096)));
+
+        verify(casoDeUso).autenticar(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rechazaUnCuerpoExcesivoConLongitudAusenteOIncorrecta(boolean longitudDeclarada) throws Exception {
+        var solicitud = post(LOGIN).contentType(MediaType.APPLICATION_JSON).content(cuerpoDeTamano(4097));
+        if (longitudDeclarada) {
+            solicitud.header(HttpHeaders.CONTENT_LENGTH, "16");
+        }
+        mvc.perform(solicitud.with(original -> {
+                    var recibida = spy(original);
+                    int longitud = longitudDeclarada ? 16 : -1;
+                    doReturn(longitud).when(recibida).getContentLength();
+                    doReturn((long) longitud).when(recibida).getContentLengthLong();
+                    return recibida;
+                }))
+                .andExpect(status().isPayloadTooLarge())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(content().json("""
+                        {"mensaje":"El cuerpo de la solicitud supera el tamaño permitido"}
+                        """, JsonCompareMode.STRICT));
+
+        verifyNoInteractions(casoDeUso);
+    }
+
+    private static byte[] cuerpoDeTamano(int bytes) {
+        String json = """
+                {"correo":"ausenté-http@example.invalid","contrasena":"x"}
+                """;
+        return (json + " ".repeat(bytes - json.getBytes(StandardCharsets.UTF_8).length))
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "null", "[]", "{", "{\"correo\":\"x\"}",
+            "{\"correo\":42,\"contrasena\":\"detalle-ficticio\"}",
+            "{\"correo\":\"x\",\"contrasena\":true}",
+            "{\"correo\":\"x\",\"contrasena\":null}",
+            "{\"correo\":\"x\",\"correo\":\"y\",\"contrasena\":\"x\"}",
+            "{\"correo\":\"x\",\"contrasena\":\"x\"} {}"})
+    void rechazaJsonMalformadoOIncompatibleSinReflejarLaEntrada(String cuerpo) throws Exception {
+        mvc.perform(post(LOGIN).contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(content().json("""
+                        {"mensaje":"Se requiere un objeto JSON con correo y contrasena de tipo texto"}
+                        """, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void devuelveUnErrorOperativoSanitizadoSiFallaLaConsultaDelLogin(CapturedOutput salida) throws Exception {
+        doThrow(new IllegalStateException("detalle ficticio JDBC", new IllegalArgumentException("causa ficticia")))
+                .when(repositorio).buscarPorCorreoNormalizado(CORREO_FALLO);
+
+        mvc.perform(login(CORREO_FALLO, CLAVE_PRUEBA))
+                .andExpect(status().isInternalServerError())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE))
+                .andExpect(content().json("""
+                        {"mensaje":"No se pudo iniciar sesión"}
+                        """, JsonCompareMode.STRICT));
+        assertThat(salida.getAll()).contains("Fallo operativo al procesar el inicio de sesión")
+                .doesNotContain(CORREO_FALLO, CLAVE_PRUEBA, "detalle ficticio JDBC", "causa ficticia");
+    }
+
+    @Test
+    void conservaNoStoreSiElTipoDeContenidoNoEsJson() throws Exception {
+        mvc.perform(post(LOGIN).contentType(MediaType.TEXT_PLAIN).content("entrada ficticia"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")));
+    }
+
+    @Test
+    void noHabilitaUnPreflightParaUnOrigenSinConfigurar() throws Exception {
+        mvc.perform(options(LOGIN).header(HttpHeaders.ORIGIN, "https://frontend.example.invalid")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+    }
+
+    @Test
+    void devuelve500EnUnFalloOperativoDelDecodificadorBearer(CapturedOutput salida) throws Exception {
+        mvc.perform(get(LECTURAS).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN_FALLO))
+                .andExpect(status().isInternalServerError())
+                .andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE))
+                .andExpect(content().json("""
+                        {"mensaje":"No se pudo validar la autenticación"}
+                        """, JsonCompareMode.STRICT));
+        assertThat(salida.getAll()).contains("Fallo operativo al validar la autenticación Bearer")
+                .doesNotContain(TOKEN_FALLO, "detalle ficticio JOSE", "causa ficticia");
+    }
+
+    @Test
+    void conservaInvalidRequestYElEstado400SinLaDescripcionOriginal() throws Exception {
+        mvc.perform(get(LECTURAS).header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN_SOLICITUD_INVALIDA))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("error=\"invalid_request\"")))
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, not(containsString("detalle ficticio Bearer"))));
+    }
+
+    @Test
+    void conservaInvalidTokenYElEstado401SinLaDescripcionDelResolvedor() throws Exception {
+        mvc.perform(get(LECTURAS).header(HttpHeaders.AUTHORIZATION, "Bearer token con espacios"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("error=\"invalid_token\"")))
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, not(containsString("Bearer token is malformed"))));
+    }
+
+    @Test
+    void exigeBearerYDevuelve401ParaTokenInvalidoOExpirado() throws Exception {
+        mvc.perform(get(LECTURAS))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+
+        Instant vencimiento = relojJwt.instant().truncatedTo(ChronoUnit.SECONDS);
+        var claims = JwtClaimsSet.builder().subject("42").issuer("simap-core").audience(List.of("simap-api"))
+                .issuedAt(vencimiento.minusSeconds(60)).expiresAt(vencimiento).claim("permisos", List.of(VER)).build();
+        var expirado = codificador.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims));
+        for (String token : List.of("token-malformado", expirado.getTokenValue())) {
+            mvc.perform(get(LECTURAS).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("error=\"invalid_token\"")))
+                    .andExpect(jsonPath("$.mensaje").value("Autenticación requerida"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/lecturas", "/lecturas/actual", "/lecturas/stream", "/umbrales"})
+    void protegeCadaConsultaDeMotorConElCodigoExacto(String ruta) throws Exception {
+        mvc.perform(get(MOTOR + ruta)).andExpect(status().isUnauthorized());
+        mvc.perform(get(MOTOR + ruta).with(tokenConPermisos(GESTIONAR, "ROLE_" + VER, "SCOPE_" + VER)))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("error=\"insufficient_scope\"")));
+        mvc.perform(get(MOTOR + ruta).with(tokenConPermisos(VER))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void exigeGestionarParaModificarUmbralesYDeniegaElRestoDeMetodosYRutas() throws Exception {
+        mvc.perform(put(UMBRALES).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put(UMBRALES).with(tokenConPermisos(VER)).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(UMBRALES).with(tokenConPermisos(GESTIONAR)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"temperaturaAlertaC\":70}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(LECTURAS).with(tokenConPermisos(VER, GESTIONAR))).andExpect(status().isForbidden());
+        mvc.perform(get(LOGIN).with(tokenConPermisos(VER))).andExpect(status().isForbidden());
+        mvc.perform(get("/logout").with(tokenConPermisos(VER))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/areas").with(tokenConPermisos("AREA_GESTIONAR"))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void protegeLosDosEjemplosDeDesarrolloConMaquinaVer() throws Exception {
+        for (String ruta : List.of("/api/v1/lecturas/recientes",
+                "/api/v1/referencia/maquinas/MOT-01/requisito-manual")) {
+            mvc.perform(get(ruta)).andExpect(status().isUnauthorized());
+            mvc.perform(get(ruta).with(tokenConPermisos(GESTIONAR))).andExpect(status().isForbidden());
+            mvc.perform(get(ruta).with(tokenConPermisos(VER))).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void permiteSoloElDespachoDeErrorInternoYConservaLaProteccionEnAsync() throws Exception {
+        mvc.perform(get("/error")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/error").with(tokenConPermisos(VER))).andExpect(status().isForbidden());
+        mvc.perform(get("/error").with(solicitud -> {
+            solicitud.setDispatcherType(DispatcherType.ERROR);
+            solicitud.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 400);
+            return solicitud;
+        })).andExpect(status().isBadRequest());
+        for (DispatcherType despacho : List.of(DispatcherType.ERROR, DispatcherType.ASYNC)) {
+            mvc.perform(get(LECTURAS).with(solicitud -> {
+                solicitud.setDispatcherType(despacho);
+                return solicitud;
+            })).andExpect(status().isUnauthorized());
+        }
+    }
+
+    private MockHttpServletRequestBuilder login(String correo, String contrasena) throws Exception {
+        return post(LOGIN).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("correo", correo, "contrasena", contrasena)));
+    }
+
+    private String comprobarRechazo(MockHttpServletRequestBuilder intento) throws Exception {
+        return mvc.perform(intento)
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(content().json("""
+                        {"mensaje":"Correo o contraseña incorrectos"}
+                        """, JsonCompareMode.STRICT))
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    private long crearRol(String nombre, boolean activo, String... permisos) {
+        long id = jdbc.queryForObject("""
+                INSERT INTO rol (nombre, descripcion, activo) VALUES (?, 'Rol de prueba HTTP', ?) RETURNING id
+                """, Long.class, "HTTP_PRUEBA_" + nombre, activo);
+        rolesPrueba.add(id);
+        for (String codigo : permisos) {
+            jdbc.update("INSERT INTO rol_permiso SELECT ?, id FROM permiso WHERE codigo = ?", id, codigo);
+        }
+        return id;
+    }
+
+    private long crearUsuario(String correo, long rol, boolean activo, boolean activado, String hash) {
+        long id = jdbc.queryForObject("""
+                INSERT INTO usuario (rol_id, nombre_completo, correo, activo, activado_en, contrasena_hash)
+                VALUES (?, 'Usuario de prueba HTTP', ?, ?, CASE WHEN ? THEN CURRENT_TIMESTAMP END, ?) RETURNING id
+                """, Long.class, rol, correo, activo, activado, hash);
+        usuariosPrueba.add(id);
+        return id;
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class DecodificadorConFallo {
+
+        @Bean
+        @Primary
+        JwtDecoder decodificadorHttpPrueba(@Qualifier("decodificadorJwt") JwtDecoder real) {
+            return token -> {
+                if (TOKEN_FALLO.equals(token)) {
+                    throw new JwtException("detalle ficticio JOSE", new IllegalStateException("causa ficticia"));
+                }
+                if (TOKEN_SOLICITUD_INVALIDA.equals(token)) {
+                    throw new OAuth2AuthenticationException(BearerTokenErrors.invalidRequest("detalle ficticio Bearer"));
+                }
+                return real.decode(token);
+            };
+        }
+    }
+}

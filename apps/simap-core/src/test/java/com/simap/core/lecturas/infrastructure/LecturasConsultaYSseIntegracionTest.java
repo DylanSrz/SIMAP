@@ -113,7 +113,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
         enviarLectura("MOT-002", "esp32-mot-002", "99.90", "88.00", "2026-12-27T11:30:00Z");
 
         // Consulta por defecto: DESC, solo MOT-001
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas"))
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.codigoInterno").value("MOT-001"))
                 .andExpect(jsonPath("$.orden").value("DESC"))
@@ -128,7 +128,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
                 .andExpect(jsonPath("$.elementos[3].temperaturaC").value(30.1));
 
         // Rango con zona horaria (-05:00 equivalente a 11:00Z..13:00Z), ASC, página 0 de tamaño 2
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas")
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas").with(tokenConPermisos("MAQUINA_VER"))
                         .param("desde", "2026-12-27T06:00:00-05:00")
                         .param("hasta", "2026-12-27T13:00:00Z")
                         .param("pagina", "0")
@@ -145,7 +145,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
                 .andExpect(jsonPath("$.elementos[1].registradoEn").value("2026-12-27T12:00:00Z"));
 
         // Segunda página del mismo rango
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas")
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas").with(tokenConPermisos("MAQUINA_VER"))
                         .param("desde", "2026-12-27T11:00:00Z")
                         .param("hasta", "2026-12-27T13:00:00Z")
                         .param("pagina", "1")
@@ -158,7 +158,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
                 .andExpect(jsonPath("$.elementos[0].registradoEn").value("2026-12-27T13:00:00Z"));
 
         // Página fuera de rango mantiene metadatos y devuelve lista vacía
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas")
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas").with(tokenConPermisos("MAQUINA_VER"))
                         .param("pagina", "5")
                         .param("tamano", "2"))
                 .andExpect(status().isOk())
@@ -171,7 +171,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
 
     @Test
     void consultaLecturaActualConYSinLecturasYConUmbrales() throws Exception {
-        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -183,7 +183,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
                 .andExpect(status().isOk());
 
         // Sin lecturas todavía
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas/actual"))
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas/actual").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.codigoInterno").value("MOT-001"))
                 .andExpect(jsonPath("$.estadoMaquina").value("ACTIVA"))
@@ -196,7 +196,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
         enviarLectura("MOT-001", "esp32-mot-001", "74.50", "60.00", "2026-12-27T14:05:00Z");
         enviarLectura("MOT-001", "esp32-mot-001", "50.00", "55.00", "2026-12-27T14:00:00Z");
 
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas/actual"))
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas/actual").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.codigoInterno").value("MOT-001"))
                 .andExpect(jsonPath("$.lectura.temperaturaC").value(74.5))
@@ -207,55 +207,55 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
     @Test
     void validaErrores400Y404EnHistoricoActualYStream() throws Exception {
         // Motor inexistente -> 404
-        mvc.perform(get("/api/v1/maquinas/MOT-404/lecturas"))
+        mvc.perform(get("/api/v1/maquinas/MOT-404/lecturas").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isNotFound());
-        mvc.perform(get("/api/v1/maquinas/MOT-404/lecturas/actual"))
+        mvc.perform(get("/api/v1/maquinas/MOT-404/lecturas/actual").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isNotFound());
-        mvc.perform(get("/api/v1/maquinas/MOT-404/lecturas/stream")
+        mvc.perform(get("/api/v1/maquinas/MOT-404/lecturas/stream").with(tokenConPermisos("MAQUINA_VER"))
                         .accept(MediaType.TEXT_EVENT_STREAM))
                 .andExpect(status().isNotFound());
 
         // Código en blanco -> 400
-        mvc.perform(get("/api/v1/maquinas/{codigo}/lecturas", " "))
+        mvc.perform(get("/api/v1/maquinas/{codigo}/lecturas", " ").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
-        mvc.perform(get("/api/v1/maquinas/{codigo}/lecturas/actual", " "))
+        mvc.perform(get("/api/v1/maquinas/{codigo}/lecturas/actual", " ").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
-        mvc.perform(get("/api/v1/maquinas/{codigo}/lecturas/stream", " ")
+        mvc.perform(get("/api/v1/maquinas/{codigo}/lecturas/stream", " ").with(tokenConPermisos("MAQUINA_VER"))
                         .accept(MediaType.TEXT_EVENT_STREAM))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.mensaje").exists());
 
         // Fechas, rango, paginación y orden inválidos -> 400
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas")
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas").with(tokenConPermisos("MAQUINA_VER"))
                         .param("desde", "2026-12-27T15:00:00Z")
                         .param("hasta", "2026-12-27T14:00:00Z"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
 
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas")
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas").with(tokenConPermisos("MAQUINA_VER"))
                         .param("desde", "no-es-fecha"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
 
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas")
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas").with(tokenConPermisos("MAQUINA_VER"))
                         .param("pagina", "-1"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
 
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas")
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas").with(tokenConPermisos("MAQUINA_VER"))
                         .param("pagina", "abc"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
 
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas")
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas").with(tokenConPermisos("MAQUINA_VER"))
                         .param("tamano", "201"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
 
-        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas")
+        mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas").with(tokenConPermisos("MAQUINA_VER"))
                         .param("orden", "ALEATORIO"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
@@ -263,14 +263,14 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
 
     @Test
     void recibeLecturasEnTiempoRealPorSseAlIngresarMensajesMqttYSoloDelMotorSuscrito() throws Exception {
-        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"temperaturaAlertaC": 70.00}
                                 """))
                 .andExpect(status().isOk());
 
-        MvcResult flujo = mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas/stream")
+        MvcResult flujo = mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas/stream").with(tokenConPermisos("MAQUINA_VER"))
                         .accept(MediaType.TEXT_EVENT_STREAM))
                 .andExpect(request().asyncStarted())
                 .andReturn();
@@ -309,7 +309,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
 
     @Test
     void noEmiteEventoSseCuandoLaTransaccionHaceRollback() throws Exception {
-        MvcResult flujo = mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas/stream")
+        MvcResult flujo = mvc.perform(get("/api/v1/maquinas/MOT-001/lecturas/stream").with(tokenConPermisos("MAQUINA_VER"))
                         .accept(MediaType.TEXT_EVENT_STREAM))
                 .andExpect(request().asyncStarted())
                 .andReturn();
