@@ -71,6 +71,9 @@ Decisiones registradas en `docs/adr/`:
 - `0006`: frontend en Angular y despliegue en AWS (Amplify Hosting para el frontend, EC2 para los servicios).
 - `0007`: se descartan el auditor de señales MQTT y las órdenes predictivas.
 - `0008`: BCrypt para el administrador semilla con `spring-security-crypto`. [ADR 0008](docs/adr/0008-bcrypt-administrador-semilla.md).
+- `0010`: emisión y validación de JWT HS256 en simap-core. [ADR 0010](docs/adr/0010-jwt-simap-core.md).
+- `0011`: login y autorización HTTP por códigos de permiso con `spring-boot-starter-oauth2-resource-server`. [ADR 0011](docs/adr/0011-login-y-autorizacion-http.md).
+- `0012`: vigencia del JWT en lecturas SSE y consumo mediante Bearer y `fetch`. [ADR 0012](docs/adr/0012-vigencia-jwt-sse.md).
 
 ### Reglas de arquitectura hexagonal (obligatorias)
 
@@ -192,6 +195,10 @@ Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Doc
 
 ## Por decidir
 
+- Acordar la duración definitiva del JWT y decidir si habrá renovación. El valor inicial es de 15 minutos por defecto, configurable de 1 a 15 minutos.
+- Validar el consumo SSE con frontend.
+- Coordinar con la HU #32 la propuesta de búsqueda indexada de correos, condicionada al saneamiento de colisiones y a la unicidad canónica. La HU #31 conserva el recorrido actual.
+- Acordar CORS y la limitación de intentos de login en los issues [#111](https://github.com/DylanSrz/SIMAP/issues/111) y [#112](https://github.com/DylanSrz/SIMAP/issues/112).
 - Carpeta definitiva de cada servicio nuevo en `apps/` (propuestas en la tabla de arquitectura).
 - Idioma de los identificadores del código (el modelo de datos está en español).
 
@@ -213,3 +220,4 @@ Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Doc
 | 29 dic | Aceptar para el MVP la política de contraseñas del administrador semilla. | [Revisión de la PR #103](https://github.com/DylanSrz/SIMAP/pull/103#pullrequestreview-6545335666) · [Reglas en el README](apps/simap-core/README.md#administrador-semilla) |
 | 29 dic | QVAC corre en una segunda instancia `m7i-flex.large`, separada de los demás servicios, con Whisper Small Q8 y Qwen3 1.7B Q4. Si falla, el operador escribe el reporte (regla 10) | `infra/README.md`, issue #50, Notion |
 | 31 dic | Archivos en S3 con URLs firmadas (tope de 10 minutos) y bucket de desarrollo en AWS en vez de MinIO | `infra/README.md`, issue #26 |
+| 31 dic 2026 | Ratificar los ADR 0010, 0011 y 0012 de la HU #31, incluida la incorporación de `spring-boot-starter-oauth2-resource-server`. | [Revisión de Dylan en el PR #110](https://github.com/DylanSrz/SIMAP/pull/110#pullrequestreview-6577447344) |

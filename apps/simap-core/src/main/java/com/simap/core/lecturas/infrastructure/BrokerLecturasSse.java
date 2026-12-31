@@ -9,6 +9,9 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Optional;
@@ -16,9 +19,11 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,131 +37,135 @@ class BrokerLecturasSse implements SmartLifecycle {
     static final String NOMBRE_HILO_DIFUSION = "simap-sse-difusion";
     private static final long RECONNECT_TIME_MS = 3_000L;
     private static final int CAPACIDAD_COLA_DIFUSION = 1_024;
+    private static final int CAPACIDAD_COLA_CIERRES = 1_024;
     private static final int MAX_PENDIENTES_INICIALES = 64;
 
     private static final Logger LOG = LoggerFactory.getLogger(BrokerLecturasSse.class);
 
     private final ConcurrentHashMap<String, Set<SuscriptorSse>> suscriptoresPorMotor = new ConcurrentHashMap<>();
     private final AtomicBoolean enEjecucion = new AtomicBoolean(true);
+    private final AtomicBoolean heartbeatPendiente = new AtomicBoolean();
     private final long timeoutMs;
     private final int maxSuscriptoresPorMotor;
+    private final Clock reloj;
     private final LongFunction<SseEmitter> fabricaEmisores;
     private final Executor ejecutorDifusion;
     private final ExecutorService ejecutorDifusionPropio;
-    private final ScheduledExecutorService planificadorHeartbeat;
+    private final Executor ejecutorCierres;
+    private final ExecutorService ejecutorCierresPropio;
+    private final ScheduledExecutorService planificador;
 
-    BrokerLecturasSse(LecturasSsePropiedades propiedades) {
-        this(
-                propiedades.timeoutMs(),
-                propiedades.maxSuscriptoresPorMotor(),
-                propiedades.heartbeatMs(),
-                SseEmitter::new,
-                crearEjecutorDifusionOrdenado(),
-                true);
+    BrokerLecturasSse(LecturasSsePropiedades propiedades, Clock reloj) {
+        this(propiedades, reloj, SseEmitter::new, crearEjecutorDifusionOrdenado(), crearEjecutorCierres(),
+                crearPlanificador(), true);
     }
 
     BrokerLecturasSse(
-            long timeoutMs,
-            int maxSuscriptoresPorMotor,
-            long heartbeatMs,
+            LecturasSsePropiedades propiedades,
+            Clock reloj,
             LongFunction<SseEmitter> fabricaEmisores,
-            Executor ejecutorDifusion) {
-        this(timeoutMs, maxSuscriptoresPorMotor, heartbeatMs, fabricaEmisores, ejecutorDifusion, false);
+            Executor ejecutorDifusion,
+            Executor ejecutorCierres,
+            ScheduledExecutorService planificador) {
+        this(propiedades, reloj, fabricaEmisores, ejecutorDifusion, ejecutorCierres, planificador, false);
     }
 
     private BrokerLecturasSse(
-            long timeoutMs,
-            int maxSuscriptoresPorMotor,
-            long heartbeatMs,
+            LecturasSsePropiedades propiedades,
+            Clock reloj,
             LongFunction<SseEmitter> fabricaEmisores,
             Executor ejecutorDifusion,
+            Executor ejecutorCierres,
+            ScheduledExecutorService planificador,
             boolean cerrarEjecutorAlDetener) {
-        this.timeoutMs = timeoutMs;
-        this.maxSuscriptoresPorMotor = maxSuscriptoresPorMotor;
+        this.timeoutMs = propiedades.timeoutMs();
+        this.maxSuscriptoresPorMotor = propiedades.maxSuscriptoresPorMotor();
+        this.reloj = reloj;
         this.fabricaEmisores = fabricaEmisores;
         this.ejecutorDifusion = ejecutorDifusion;
+        this.ejecutorCierres = ejecutorCierres;
+        this.planificador = planificador;
         this.ejecutorDifusionPropio = cerrarEjecutorAlDetener && ejecutorDifusion instanceof ExecutorService es
                 ? es
                 : null;
+        this.ejecutorCierresPropio = cerrarEjecutorAlDetener && ejecutorCierres instanceof ExecutorService es
+                ? es
+                : null;
+        long heartbeatMs = propiedades.heartbeatMs();
         if (heartbeatMs > 0) {
-            this.planificadorHeartbeat = Executors.newSingleThreadScheduledExecutor(runnable -> {
-                Thread hilo = new Thread(runnable, "simap-sse-heartbeat");
-                hilo.setDaemon(true);
-                return hilo;
-            });
-            this.planificadorHeartbeat.scheduleWithFixedDelay(
-                    this::enviarHeartbeat,
+            planificador.scheduleWithFixedDelay(
+                    this::encolarHeartbeat,
                     heartbeatMs,
                     heartbeatMs,
                     TimeUnit.MILLISECONDS);
-        } else {
-            this.planificadorHeartbeat = null;
         }
     }
 
     Optional<SseEmitter> suscribir(
             String codigoInterno,
+            Instant expiraEn,
             Supplier<Optional<LecturaActualMotor>> lectorEstadoInicial) {
         String codigoNormalizado = ConsultaLecturasHistoricas.normalizarCodigoInterno(codigoInterno);
-        if (!enEjecucion.get()) {
-            throw new ServicioApagandoseException("El servicio se está deteniendo; reconecte en unos segundos");
-        }
-
-        SseEmitter emisor = fabricaEmisores.apply(timeoutMs);
-        var suscriptor = new SuscriptorSse(codigoNormalizado, emisor);
-
-        // 1) Registrar primero para no perder lecturas mientras se lee el estado inicial en BD
-        registrarSuscriptor(codigoNormalizado, suscriptor);
-        if (!enEjecucion.get()) {
-            cerrarYDesuscribir(suscriptor, true);
-            throw new ServicioApagandoseException("El servicio se está deteniendo; reconecte en unos segundos");
-        }
+        comprobarEnEjecucion();
+        long restanteMs = Math.max(1, vigenciaRestante(expiraEn).toMillis());
+        SseEmitter emisor = fabricaEmisores.apply(timeoutMs == 0 ? restanteMs : Math.min(timeoutMs, restanteMs));
+        var suscriptor = new SuscriptorSse(codigoNormalizado, emisor, expiraEn);
 
         emisor.onCompletion(() -> cerrarYDesuscribir(suscriptor, false));
         emisor.onTimeout(() -> cerrarYDesuscribir(suscriptor, true));
         emisor.onError(ex -> cerrarYDesuscribir(suscriptor, false));
 
-        Optional<LecturaActualMotor> estadoOpt;
+        // Reservamos la plaza antes de consultar PostgreSQL para no perder las lecturas concurrentes.
+        synchronized (suscriptor.control) {
+            registrarSuscriptor(codigoNormalizado, suscriptor);
+            try {
+                programarVencimiento(suscriptor);
+                comprobarEnEjecucion();
+            } catch (RejectedExecutionException | ServicioApagandoseException ex) {
+                cerrarYDesuscribir(suscriptor, false);
+                throw servicioApagandose();
+            }
+        }
+
         try {
-            estadoOpt = lectorEstadoInicial.get();
+            return inicializar(suscriptor, lectorEstadoInicial.get());
         } catch (RuntimeException ex) {
             cerrarYDesuscribir(suscriptor, false);
             throw ex;
         }
+    }
 
-        if (estadoOpt.isEmpty()) {
-            cerrarYDesuscribir(suscriptor, false);
-            return Optional.empty();
-        }
-
-        LecturaActualMotor estadoInicial = estadoOpt.get();
-
-        // 2) Enviar 'conectado' y luego drenar en orden cualquier lectura que llegó durante la consulta inicial
+    private Optional<SseEmitter> inicializar(SuscriptorSse suscriptor, Optional<LecturaActualMotor> estadoOpt) {
         synchronized (suscriptor) {
-            if (suscriptor.cerrado) {
-                return Optional.of(emisor);
+            vigenciaRestante(suscriptor.expiraEn);
+            comprobarEnEjecucion();
+            if (estadoOpt.isEmpty()) {
+                cerrarYDesuscribir(suscriptor, false);
+                return Optional.empty();
             }
+            LecturaActualMotor estadoInicial = estadoOpt.get();
             try {
-                emisor.send(SseEmitter.event()
+                enviarSiVigente(suscriptor, SseEmitter.event()
                         .name(EVENTO_CONECTADO)
                         .reconnectTime(RECONNECT_TIME_MS)
                         .data(LecturaMotorRespuesta.LecturaActualRespuesta.desde(estadoInicial),
                                 MediaType.APPLICATION_JSON));
 
                 LecturaRegistrada referenciaInicial = estadoInicial.ultimaLectura();
-                while (!suscriptor.pendientes.isEmpty()) {
-                    LecturaRegistrada pendiente = suscriptor.pendientes.pollFirst();
+                LecturaRegistrada pendiente;
+                while ((pendiente = sacarPendiente(suscriptor)) != null) {
                     if (!esAnteriorOIgualAInicial(pendiente, referenciaInicial)) {
-                        enviarEventoLectura(emisor, pendiente);
+                        enviarSiVigente(suscriptor, eventoLectura(pendiente));
                     }
                 }
-                suscriptor.inicializado = true;
+                suscriptor.inicializado = !suscriptor.cerrado;
             } catch (Exception ex) {
-                LOG.debug("No se pudo inicializar stream SSE para {}: {}", codigoNormalizado, ex.getMessage());
+                LOG.debug("No se pudo inicializar stream SSE para {}: {}", suscriptor.codigoInterno, ex.getMessage());
                 cerrarYDesuscribir(suscriptor, true);
             }
+            vigenciaRestante(suscriptor.expiraEn);
         }
-        return Optional.of(emisor);
+        return Optional.of(suscriptor.emisor);
     }
 
     void difundir(LecturaRegistrada lectura) {
@@ -170,6 +179,9 @@ class BrokerLecturasSse implements SmartLifecycle {
         }
         try {
             ejecutorDifusion.execute(() -> difundirEnEjecutor(lectura));
+        } catch (RejectedExecutionException ex) {
+            LOG.warn("Cola de difusión SSE llena ({}); se descarta notificación en vivo para no frenar ingesta MQTT",
+                    CAPACIDAD_COLA_DIFUSION);
         } catch (Exception ex) {
             LOG.warn("No se pudo encolar la difusión SSE para {}: {}", codigoMotor, ex.getMessage());
         }
@@ -196,18 +208,46 @@ class BrokerLecturasSse implements SmartLifecycle {
                 return;
             }
             if (!suscriptor.inicializado) {
-                if (suscriptor.pendientes.size() >= MAX_PENDIENTES_INICIALES) {
-                    suscriptor.pendientes.pollFirst();
+                synchronized (suscriptor.control) {
+                    if (!suscriptor.cerrado) {
+                        if (suscriptor.pendientes.size() >= MAX_PENDIENTES_INICIALES) {
+                            suscriptor.pendientes.pollFirst();
+                        }
+                        suscriptor.pendientes.addLast(lectura);
+                    }
                 }
-                suscriptor.pendientes.addLast(lectura);
                 return;
             }
             try {
-                enviarEventoLectura(suscriptor.emisor, lectura);
+                enviarSiVigente(suscriptor, eventoLectura(lectura));
             } catch (Exception ex) {
                 LOG.debug("Cliente SSE desconectado para {}: {}", suscriptor.codigoInterno, ex.getMessage());
                 cerrarYDesuscribir(suscriptor, true);
             }
+        }
+    }
+
+    private static LecturaRegistrada sacarPendiente(SuscriptorSse suscriptor) {
+        synchronized (suscriptor.control) {
+            return suscriptor.pendientes.pollFirst();
+        }
+    }
+
+    private void encolarHeartbeat() {
+        if (!enEjecucion.get() || !heartbeatPendiente.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            ejecutorDifusion.execute(() -> {
+                try {
+                    enviarHeartbeat();
+                } finally {
+                    heartbeatPendiente.set(false);
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            heartbeatPendiente.set(false);
+            LOG.debug("Se omitió un heartbeat SSE porque la difusión no admite más tareas");
         }
     }
 
@@ -219,7 +259,7 @@ class BrokerLecturasSse implements SmartLifecycle {
                         continue;
                     }
                     try {
-                        suscriptor.emisor.send(SseEmitter.event().comment("keep-alive"));
+                        enviarSiVigente(suscriptor, SseEmitter.event().comment("keep-alive"));
                     } catch (Exception ex) {
                         LOG.debug("Heartbeat SSE fallido para {}, limpiando suscriptor: {}",
                                 suscriptor.codigoInterno, ex.getMessage());
@@ -244,13 +284,7 @@ class BrokerLecturasSse implements SmartLifecycle {
     void completarSuscriptoresDe(String codigoInterno) {
         Set<SuscriptorSse> suscriptores = suscriptoresPorMotor.remove(codigoInterno);
         if (suscriptores != null) {
-            for (SuscriptorSse suscriptor : suscriptores) {
-                synchronized (suscriptor) {
-                    suscriptor.cerrado = true;
-                    suscriptor.pendientes.clear();
-                    completarSinError(suscriptor.emisor);
-                }
-            }
+            suscriptores.forEach(suscriptor -> cerrarYDesuscribir(suscriptor, true));
         }
     }
 
@@ -277,22 +311,14 @@ class BrokerLecturasSse implements SmartLifecycle {
         if (!enEjecucion.compareAndSet(true, false)) {
             return;
         }
-        if (planificadorHeartbeat != null) {
-            planificadorHeartbeat.shutdownNow();
-        }
+        planificador.shutdownNow();
         if (ejecutorDifusionPropio != null) {
             ejecutorDifusionPropio.shutdownNow();
         }
-        for (var entrada : suscriptoresPorMotor.entrySet()) {
-            for (SuscriptorSse suscriptor : entrada.getValue()) {
-                synchronized (suscriptor) {
-                    suscriptor.cerrado = true;
-                    suscriptor.pendientes.clear();
-                    completarSinError(suscriptor.emisor);
-                }
-            }
+        suscriptoresPorMotor.keySet().forEach(this::completarSuscriptoresDe);
+        if (ejecutorCierresPropio != null) {
+            ejecutorCierresPropio.shutdown();
         }
-        suscriptoresPorMotor.clear();
     }
 
     @Override
@@ -311,37 +337,122 @@ class BrokerLecturasSse implements SmartLifecycle {
 
     private void registrarSuscriptor(String codigoInterno, SuscriptorSse suscriptor) {
         suscriptoresPorMotor.compute(codigoInterno, (codigo, actuales) -> {
+            comprobarEnEjecucion();
+            vigenciaRestante(suscriptor.expiraEn);
             Set<SuscriptorSse> conjunto = actuales == null ? ConcurrentHashMap.newKeySet() : actuales;
             if (conjunto.size() >= maxSuscriptoresPorMotor) {
                 throw new LimiteSuscriptoresSseException(
                         "Se alcanzó el máximo de " + maxSuscriptoresPorMotor
                                 + " conexiones en tiempo real para el motor " + codigoInterno);
             }
+            vigenciaRestante(suscriptor.expiraEn);
             conjunto.add(suscriptor);
             return conjunto;
         });
     }
 
     private void cerrarYDesuscribir(SuscriptorSse suscriptor, boolean completarEmisor) {
-        synchronized (suscriptor) {
+        cerrarYDesuscribir(suscriptor, completarEmisor, Runnable::run);
+    }
+
+    private void cerrarYDesuscribir(SuscriptorSse suscriptor, boolean completarEmisor, Executor ejecutorCierre) {
+        boolean completarAhora;
+        synchronized (suscriptor.control) {
+            if (suscriptor.cerrado) {
+                return;
+            }
             suscriptor.cerrado = true;
             suscriptor.pendientes.clear();
+            if (suscriptor.vencimiento != null) {
+                suscriptor.vencimiento.cancel(false);
+            }
+            // La escritura admitida completa el emisor al terminar, sin retener la plaza.
+            suscriptor.completarAlTerminar = completarEmisor && suscriptor.enviando;
+            completarAhora = completarEmisor && !suscriptor.enviando;
+            suscriptoresPorMotor.computeIfPresent(suscriptor.codigoInterno, (codigo, actuales) -> {
+                actuales.remove(suscriptor);
+                return actuales.isEmpty() ? null : actuales;
+            });
         }
-        suscriptoresPorMotor.computeIfPresent(suscriptor.codigoInterno, (codigo, actuales) -> {
-            actuales.remove(suscriptor);
-            return actuales.isEmpty() ? null : actuales;
-        });
-        if (completarEmisor) {
-            completarSinError(suscriptor.emisor);
+        if (completarAhora) {
+            try {
+                ejecutorCierre.execute(() -> completarSinError(suscriptor.emisor));
+            } catch (RejectedExecutionException ex) {
+                LOG.warn("Cierre SSE delegado al timeout del contenedor porque la cola de cierres no admite más tareas");
+            }
         }
     }
 
-    private static void enviarEventoLectura(SseEmitter emisor, LecturaRegistrada lectura) throws Exception {
-        LecturaMotorRespuesta payload = LecturaMotorRespuesta.desde(lectura);
-        emisor.send(SseEmitter.event()
+    private void programarVencimiento(SuscriptorSse suscriptor) {
+        long espera = Math.max(0, Duration.between(reloj.instant(), suscriptor.expiraEn).toNanos());
+        suscriptor.vencimiento = planificador.schedule(() -> {
+            synchronized (suscriptor.control) {
+                if (suscriptor.cerrado || !enEjecucion.get()) {
+                    return;
+                }
+                if (!reloj.instant().isBefore(suscriptor.expiraEn)) {
+                    cerrarYDesuscribir(suscriptor, true, ejecutorCierres);
+                } else {
+                    // Si se ajustó el reloj hacia atrás, volvemos a calcular el tiempo restante.
+                    try {
+                        programarVencimiento(suscriptor);
+                    } catch (RejectedExecutionException ex) {
+                        cerrarYDesuscribir(suscriptor, true, ejecutorCierres);
+                    }
+                }
+            }
+        }, espera, TimeUnit.NANOSECONDS);
+    }
+
+    private Duration vigenciaRestante(Instant expiraEn) {
+        Duration restante = Duration.between(reloj.instant(), expiraEn);
+        if (restante.isZero() || restante.isNegative()) {
+            throw new VigenciaSseAgotadaException();
+        }
+        return restante;
+    }
+
+    private void comprobarEnEjecucion() {
+        if (!enEjecucion.get()) {
+            throw servicioApagandose();
+        }
+    }
+
+    private static ServicioApagandoseException servicioApagandose() {
+        return new ServicioApagandoseException("El servicio se está deteniendo; reconecte en unos segundos");
+    }
+
+    private void enviarSiVigente(SuscriptorSse suscriptor, SseEmitter.SseEventBuilder evento) throws Exception {
+        boolean admitido;
+        synchronized (suscriptor.control) {
+            admitido = !suscriptor.cerrado && enEjecucion.get()
+                    && reloj.instant().isBefore(suscriptor.expiraEn);
+            suscriptor.enviando = admitido;
+        }
+        if (!admitido) {
+            cerrarYDesuscribir(suscriptor, true);
+            return;
+        }
+        try {
+            suscriptor.emisor.send(evento);
+        } finally {
+            boolean completar;
+            synchronized (suscriptor.control) {
+                suscriptor.enviando = false;
+                completar = suscriptor.completarAlTerminar;
+                suscriptor.completarAlTerminar = false;
+            }
+            if (completar) {
+                completarSinError(suscriptor.emisor);
+            }
+        }
+    }
+
+    private static SseEmitter.SseEventBuilder eventoLectura(LecturaRegistrada lectura) {
+        return SseEmitter.event()
                 .id(construirIdEvento(lectura))
                 .name(EVENTO_LECTURA)
-                .data(payload, MediaType.APPLICATION_JSON));
+                .data(LecturaMotorRespuesta.desde(lectura), MediaType.APPLICATION_JSON);
     }
 
     private static String construirIdEvento(LecturaRegistrada lectura) {
@@ -372,10 +483,26 @@ class BrokerLecturasSse implements SmartLifecycle {
                     Thread hilo = new Thread(runnable, NOMBRE_HILO_DIFUSION);
                     hilo.setDaemon(true);
                     return hilo;
-                },
-                (tarea, pool) -> LOG.warn(
-                        "Cola de difusión SSE llena ({}); se descarta notificación en vivo para no frenar ingesta MQTT",
-                        CAPACIDAD_COLA_DIFUSION));
+                });
+    }
+
+    private static ExecutorService crearEjecutorCierres() {
+        return new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<>(CAPACIDAD_COLA_CIERRES), runnable -> {
+                    Thread hilo = new Thread(runnable, "simap-sse-cierres");
+                    hilo.setDaemon(true);
+                    return hilo;
+                });
+    }
+
+    private static ScheduledExecutorService crearPlanificador() {
+        var planificador = new ScheduledThreadPoolExecutor(1, runnable -> {
+            Thread hilo = new Thread(runnable, "simap-sse-temporizacion");
+            hilo.setDaemon(true);
+            return hilo;
+        });
+        planificador.setRemoveOnCancelPolicy(true);
+        return planificador;
     }
 
     private static void completarSinError(SseEmitter emisor) {
@@ -389,15 +516,24 @@ class BrokerLecturasSse implements SmartLifecycle {
     private static final class SuscriptorSse {
         final String codigoInterno;
         final SseEmitter emisor;
+        final Instant expiraEn;
+        // El control de vigencia y limpieza nunca se mantiene durante una escritura SSE.
+        final Object control = new Object();
         final Deque<LecturaRegistrada> pendientes = new ArrayDeque<>();
+        ScheduledFuture<?> vencimiento;
         boolean inicializado = false;
-        boolean cerrado = false;
+        volatile boolean cerrado;
+        boolean enviando;
+        boolean completarAlTerminar;
 
-        SuscriptorSse(String codigoInterno, SseEmitter emisor) {
+        SuscriptorSse(String codigoInterno, SseEmitter emisor, Instant expiraEn) {
             this.codigoInterno = codigoInterno;
             this.emisor = emisor;
+            this.expiraEn = expiraEn;
         }
     }
+
+    static final class VigenciaSseAgotadaException extends RuntimeException {}
 
     static final class LimiteSuscriptoresSseException extends RuntimeException {
         LimiteSuscriptoresSseException(String message) {

@@ -28,6 +28,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -43,6 +45,9 @@ import static org.springframework.core.env.StandardEnvironment.SYSTEM_ENVIRONMEN
 @Testcontainers
 @ExtendWith(OutputCaptureExtension.class)
 class AdministradorSemillaArranqueIntegracionTest {
+
+    private static final String SECRETO_JWT_PRUEBA =
+            Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32));
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -200,6 +205,7 @@ class AdministradorSemillaArranqueIntegracionTest {
                 "spring.datasource.url", datos.getUrl(),
                 "spring.datasource.username", POSTGRES.getUsername(),
                 "spring.datasource.password", POSTGRES.getPassword(),
+                "SIMAP_JWT_SECRET", SECRETO_JWT_PRUEBA,
                 "simap.mqtt.habilitado", false)));
 
         // Un contexto nuevo ejecuta el ciclo completo de Spring, incluido el ApplicationRunner.

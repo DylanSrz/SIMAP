@@ -11,6 +11,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,10 +27,7 @@ import java.time.format.DateTimeParseException;
 
 /**
  * Endpoints de consulta de lecturas históricas, lectura actual y flujo en tiempo real (SSE) por motor.
- * Autorización objetivo (pendiente de #33): todos los GET requieren el permiso MAQUINA_VER.
- * Nota para #33 / #81: el API nativo EventSource del navegador no permite enviar la cabecera Authorization;
- * al implementar autenticación JWT (#31/#33) debe acordarse el mecanismo de autenticación del stream SSE
- * (p. ej. cookie HttpOnly, ticket efímero de suscripción o consumo vía fetch streaming en Angular).
+ * Los tres GET requieren MAQUINA_VER. El vencimiento del JWT limita la admisión de eventos SSE.
  */
 @RestController
 class LecturasMotorController {
@@ -52,6 +52,8 @@ class LecturasMotorController {
             description = "Serie paginada de lecturas del motor",
             content = @Content(schema = @Schema(implementation = LecturaMotorRespuesta.PaginaRespuesta.class)))
     @ApiResponse(responseCode = "400", description = "Código de motor, rango de fechas o parámetros de paginación inválidos")
+    @ApiResponse(responseCode = "401", description = "Bearer ausente, inválido o vencido")
+    @ApiResponse(responseCode = "403", description = "Falta el permiso MAQUINA_VER")
     @ApiResponse(responseCode = "404", description = "Código interno de máquina desconocido", content = @Content)
     ResponseEntity<?> consultarHistorico(
             @PathVariable String codigoInterno,
@@ -97,6 +99,8 @@ class LecturasMotorController {
             description = "Estado actual y última lectura del motor",
             content = @Content(schema = @Schema(implementation = LecturaMotorRespuesta.LecturaActualRespuesta.class)))
     @ApiResponse(responseCode = "400", description = "Código interno de máquina inválido")
+    @ApiResponse(responseCode = "401", description = "Bearer ausente, inválido o vencido")
+    @ApiResponse(responseCode = "403", description = "Falta el permiso MAQUINA_VER")
     @ApiResponse(responseCode = "404", description = "Código interno de máquina desconocido", content = @Content)
     ResponseEntity<?> consultarActual(@PathVariable String codigoInterno) {
         try {
@@ -115,23 +119,33 @@ class LecturasMotorController {
     @Operation(
             summary = "Suscribe a las lecturas en tiempo real de un motor mediante Server-Sent Events (SSE)",
             description = "Envía un evento inicial 'conectado' con el estado actual del motor y luego un evento "
-                    + "'lectura' cada vez que ingresa una lectura MQTT válida y confirmada en PostgreSQL.")
+                    + "'lectura' cada vez que se confirma en PostgreSQL una lectura MQTT válida. "
+                    + "El JWT autenticado limita la vigencia de la suscripción.")
     @ApiResponse(
             responseCode = "200",
             description = "Flujo SSE activo con eventos 'conectado' y 'lectura'",
             content = @Content(mediaType = MediaType.TEXT_EVENT_STREAM_VALUE))
-    @ApiResponse(responseCode = "400", description = "Código interno de máquina inválido")
+    @ApiResponse(responseCode = "400", description = "Código de máquina inválido o solicitud Bearer inválida")
+    @ApiResponse(responseCode = "401", description = "Bearer ausente, inválido o vencido antes de abrir el stream")
+    @ApiResponse(responseCode = "403", description = "Falta el permiso MAQUINA_VER")
     @ApiResponse(responseCode = "404", description = "Código interno de máquina desconocido", content = @Content)
-    @ApiResponse(responseCode = "503", description = "Límite de conexiones SSE simultáneas alcanzado para el motor")
-    ResponseEntity<?> suscribirStream(@PathVariable String codigoInterno) {
+    @ApiResponse(responseCode = "503", description = "Límite de conexiones SSE alcanzado o servicio en apagado")
+    ResponseEntity<?> suscribirStream(@PathVariable String codigoInterno,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null || jwt.getExpiresAt() == null) {
+            throw new InvalidBearerTokenException("Token de acceso inválido");
+        }
         try {
-            return brokerSse.suscribir(codigoInterno, () -> consultarLecturas.consultarActual(codigoInterno))
+            return brokerSse.suscribir(codigoInterno, jwt.getExpiresAt(),
+                            () -> consultarLecturas.consultarActual(codigoInterno))
                     .<ResponseEntity<?>>map(emisor -> ResponseEntity.ok()
                             .contentType(MediaType.TEXT_EVENT_STREAM)
                             .header("Cache-Control", "no-cache")
                             .header("X-Accel-Buffering", "no")
                             .body(emisor))
                     .orElseGet(() -> ResponseEntity.notFound().build());
+        } catch (BrokerLecturasSse.VigenciaSseAgotadaException ex) {
+            throw new InvalidBearerTokenException("Token de acceso vencido");
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest()
                     .contentType(MediaType.APPLICATION_JSON)
