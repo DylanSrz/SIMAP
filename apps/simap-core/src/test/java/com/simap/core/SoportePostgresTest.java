@@ -10,13 +10,18 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
+import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.Map;
 
 import static org.springframework.core.env.StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
 
 @ContextConfiguration(initializers = SoportePostgresTest.CredencialesSemillaPrueba.class)
 public abstract class SoportePostgresTest {
+
+    private static final String SECRETO_JWT_PRUEBA =
+            Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32));
 
     protected static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>("postgres:16-alpine")
@@ -35,6 +40,7 @@ public abstract class SoportePostgresTest {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("SIMAP_JWT_SECRET", () -> SECRETO_JWT_PRUEBA);
     }
 
     public static class CredencialesSemillaPrueba implements ApplicationContextInitializer<ConfigurableApplicationContext> {

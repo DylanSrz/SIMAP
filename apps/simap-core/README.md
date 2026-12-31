@@ -35,6 +35,8 @@ Comprueba que la salida de `-v` indique Java 21. El ejecutable `java` del PATH p
 | `SIMAP_DB_URL` | *(obligatoria)* | URL JDBC de PostgreSQL. En Docker Compose desde el host: `jdbc:postgresql://localhost:5432/simap`; en RDS: `jdbc:postgresql://<endpoint>:5432/simap?sslmode=require`. |
 | `SIMAP_DB_USERNAME` | *(obligatoria)* | Usuario de PostgreSQL. |
 | `SIMAP_DB_PASSWORD` | *(obligatoria)* | Contraseña de PostgreSQL (sin valor de respaldo en YAML). |
+| `SIMAP_JWT_SECRET` | *(obligatoria)* | Secreto de firma HS256 de al menos 32 bytes aleatorios, codificados en Base64. |
+| `SIMAP_JWT_TTL` | `15m` | Vigencia de los JWT en segundos enteros, de `1m` a `15m` inclusive. |
 | `SIMAP_MQTT_ENABLED` | `false` | Activa la suscripción MQTT con Spring Integration (`true` al conectar con Mosquitto). |
 | `SIMAP_MQTT_BROKER_URL` | `tcp://localhost:1883` | URL del broker Eclipse Mosquitto. |
 | `SIMAP_MQTT_CLIENT_ID` | `simap-core-mqtt` | Identificador del cliente MQTT (sesión persistente para QoS 1). |
@@ -46,6 +48,18 @@ Comprueba que la salida de `-v` indique Java 21. El ejecutable `java` del PATH p
 | `SIMAP_LECTURAS_SSE_HEARTBEAT_MS` | `25000` | Intervalo (ms) del comentario `keep-alive` para mantener viva la conexión SSE tras proxies/ALB (`0` desactivado). |
 
 `application.yml` contiene los valores comunes. Usa [`.env.example`](.env.example) como referencia para configurar las variables del proceso. Si creas un `.env` local, mantenlo ignorado por Git y exporta su contenido al proceso antes de arrancar. Spring Boot lee las variables del entorno. Cuando una integración requiera secretos, referencia la variable en YAML con `${NOMBRE_VARIABLE}` sin valor de respaldo.
+
+## Configurar el secreto JWT
+
+Para un arranque local desde Git Bash, genera un secreto y expórtalo en la misma terminal que iniciará el proceso.
+
+```bash
+export SIMAP_JWT_SECRET="$(openssl rand -base64 32)"
+```
+
+Para conservar los tokens entre reinicios locales, guarda la clave en un almacén de secretos o en un `.env` ignorado por Git. En despliegue, configura el secreto mediante el mecanismo del entorno y usa una clave distinta por ambiente. Cambiar la clave invalida los tokens que usaban la anterior. El proceso rechaza una clave ausente o inválida al arrancar.
+
+[ADR 0009 sobre emisión y validación de JWT](../../docs/adr/0009-jwt-simap-core.md).
 
 ## Base de datos y migraciones Flyway
 

@@ -4,9 +4,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -18,6 +21,15 @@ class PerfilProdTest extends SoportePostgresTest {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private ApplicationContext contexto;
+
+    @Test
+    void laInfraestructuraJwtNoActivaFiltrosNiUsuariosHttpPorDefecto() {
+        assertThat(contexto.containsBean("springSecurityFilterChain")).isFalse();
+        assertThat(contexto.getBeansOfType(UserDetailsService.class)).isEmpty();
+    }
 
     @Test
     void exponeSaludSinDetallesInternos() throws Exception {
