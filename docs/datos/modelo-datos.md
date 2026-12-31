@@ -470,11 +470,13 @@ Cada relación del modelo incluye su cardinalidad exacta (`origen` → `destino`
 | :--- | :--- | :--- | :--- |
 | `id` | `BIGSERIAL` | `PK` | Identificador único del área. |
 | `area_padre_id` | `BIGINT` | `NULL`, `FK -> area(id)`, `CHECK (area_padre_id <> id)` | Permite jerarquía planta → bodega → salón. |
-| `codigo` | `VARCHAR(30)` | `NOT NULL`, `UNIQUE` | Código corto del área (ej. `PLANTA-A`, `BOD-02`). |
-| `nombre` | `VARCHAR(120)` | `NOT NULL` | Nombre legible del área. |
+| `codigo` | `VARCHAR(30)` | `NOT NULL`, `UNIQUE`, `ck_area_codigo_normalizado` | Código único que distingue mayúsculas y minúsculas. |
+| `nombre` | `VARCHAR(120)` | `NOT NULL`, `ck_area_nombre_normalizado`, `uq_area_nombre_sin_mayusculas` | Nombre único sin distinguir mayúsculas y minúsculas, incluidas las áreas inactivas. |
 | `descripcion` | `TEXT` | `NULL` | Detalle opcional de ubicación física. |
 | `activo` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Desactivación lógica (preserva historial). |
 | `creado_en` / `actualizado_en` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Auditoría temporal de registro. |
+
+El nombre y el código se almacenan sin espacios exteriores de la propiedad Unicode `White_Space`. Conservan los espacios interiores y su escritura. Para buscar duplicados de nombre se aplica `lower` con la colación ICU raíz (`und-x-icu`) y se compara el resultado con la colación binaria `C`, sin eliminar acentos ni aplicar normalización Unicode adicional.
 
 #### `tipo_maquina`
 | Columna | Tipo PostgreSQL | Restricciones | Descripción |
