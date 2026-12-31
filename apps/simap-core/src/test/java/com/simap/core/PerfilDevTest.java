@@ -16,7 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
-class PerfilDevTest {
+class PerfilDevTest extends SoportePostgresTest {
 
     private static final String CONSULTA = "/api/v1/referencia/maquinas/{codigo}/requisito-manual";
 
@@ -41,6 +41,11 @@ class PerfilDevTest {
                 .andExpect(jsonPath("$.url").value("/v3/api-docs"));
         String respuestas = "$.paths['" + CONSULTA + "'].get.responses";
         mvc.perform(get("/v3/api-docs"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['413']").exists())
+                .andExpect(jsonPath("$.paths['/api/auth/login'].post.responses['415']").exists())
+                .andExpect(jsonPath("$.paths['/api/auth/login'].post.security").isEmpty())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath(respuestas + "['200'].content['application/json'].schema").exists())
                 .andExpect(jsonPath(respuestas + "['404']").exists())
@@ -49,18 +54,18 @@ class PerfilDevTest {
 
     @Test
     void consultaElRequisitoSinActivarLaMaquina() throws Exception {
-        mvc.perform(get(CONSULTA, "MOT-01"))
+        mvc.perform(get(CONSULTA, "MOT-01").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.codigo").value("MOT-01"))
                 .andExpect(jsonPath("$.cumple").value(true));
-        mvc.perform(get(CONSULTA, "MOT-02"))
+        mvc.perform(get(CONSULTA, "MOT-02").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cumple").value(false));
     }
 
     @Test
     void responde404SiNoExisteLaMaquina() throws Exception {
-        mvc.perform(get(CONSULTA, "DESCONOCIDA"))
+        mvc.perform(get(CONSULTA, "DESCONOCIDA").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isNotFound())
                 .andExpect(content().string(""));
     }

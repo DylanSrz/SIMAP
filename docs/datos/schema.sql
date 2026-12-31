@@ -96,6 +96,21 @@ CREATE TABLE area (
 
 CREATE INDEX idx_area_padre ON area(area_padre_id);
 
+-- La lista reproduce White_Space de Java con UNICODE_CHARACTER_CLASS.
+ALTER TABLE area
+    ADD CONSTRAINT ck_area_nombre_normalizado CHECK (
+        nombre COLLATE pg_catalog."C" <> ''
+        AND nombre COLLATE pg_catalog."C" = btrim(nombre, U&'\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000')
+    ),
+    ADD CONSTRAINT ck_area_codigo_normalizado CHECK (
+        codigo COLLATE pg_catalog."C" <> ''
+        AND codigo COLLATE pg_catalog."C" = btrim(codigo, U&'\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000')
+    );
+
+-- ICU raíz convierte a minúsculas. La comparación binaria conserva las diferencias de acentos.
+CREATE UNIQUE INDEX uq_area_nombre_sin_mayusculas
+    ON area ((lower(nombre COLLATE pg_catalog."und-x-icu")) COLLATE pg_catalog."C");
+
 CREATE TABLE tipo_maquina (
     id              BIGSERIAL PRIMARY KEY,
     codigo          VARCHAR(40) NOT NULL UNIQUE,
@@ -649,7 +664,7 @@ CREATE INDEX idx_auditoria_fecha
 
 -- Roles (Regla 2: Administrador fijo + 3 plantillas editables)
 INSERT INTO rol (nombre, descripcion, es_sistema, es_plantilla) VALUES
-    ('ADMINISTRADOR', 'Acceso completo y administración de usuarios, roles, catálogos y parámetros.', TRUE, FALSE),
+    ('ADMINISTRADOR', 'Administración de usuarios, roles, inventario, documentos, catálogos, parámetros, monitoreo y auditoría.', TRUE, FALSE),
     ('SUPERVISOR_MANTENIMIENTO', 'Planifica, asigna y supervisa mantenimientos, aprueba cierres y revisa alertas.', FALSE, TRUE),
     ('TECNICO_MANTENIMIENTO', 'Ejecuta órdenes asignadas, consulta manuales y registra informes de cierre.', FALSE, TRUE),
     ('OPERADOR', 'Reporta fallas y anomalías de los motores eléctricos mediante formulario o QR + voz.', FALSE, TRUE);

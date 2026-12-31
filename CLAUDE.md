@@ -60,7 +60,7 @@ El auditor de señales MQTT propuesto en el ADR 0005 se descartó el 16 de dicie
 | Base de datos | PostgreSQL (JSONB para campos variables y auditoría) | `infra` |
 | Archivos | S3 (PDF, facturas, notas de voz) | — |
 | Correo | Amazon SES | — |
-| Nube | AWS: Amplify Hosting (frontend), EC2 con Docker Compose (microservicios, RabbitMQ, Mosquitto), RDS, S3, SES | `infra` |
+| Nube | AWS: Amplify Hosting (frontend), EC2 con Docker Compose (microservicios, RabbitMQ, Mosquitto), una segunda EC2 solo para QVAC, RDS, S3, SES | `infra` |
 
 Decisiones registradas en `docs/adr/`:
 - `0001`: hexagonal con dos servicios (reemplazada por `0003` en topología; se conserva hexagonal por servicio).
@@ -70,6 +70,10 @@ Decisiones registradas en `docs/adr/`:
 - `0005`: receptor de eventos con RabbitMQ y servicio auditor de señales MQTT (el auditor se descartó en la `0007`).
 - `0006`: frontend en Angular y despliegue en AWS (Amplify Hosting para el frontend, EC2 para los servicios).
 - `0007`: se descartan el auditor de señales MQTT y las órdenes predictivas.
+- `0008`: BCrypt para el administrador semilla con `spring-security-crypto`. [ADR 0008](docs/adr/0008-bcrypt-administrador-semilla.md).
+- `0010`: emisión y validación de JWT HS256 en simap-core. [ADR 0010](docs/adr/0010-jwt-simap-core.md).
+- `0011`: login y autorización HTTP por códigos de permiso con `spring-boot-starter-oauth2-resource-server`. [ADR 0011](docs/adr/0011-login-y-autorizacion-http.md).
+- `0012`: vigencia del JWT en lecturas SSE y consumo mediante Bearer y `fetch`. [ADR 0012](docs/adr/0012-vigencia-jwt-sse.md).
 
 ### Reglas de arquitectura hexagonal (obligatorias)
 
@@ -88,6 +92,10 @@ Cada módulo de `simap-core` y los demás microservicios con lógica de dominio 
 - Todo servicio externo (QVAC, correo, S3, MQTT, RabbitMQ, Langfuse) se usa a través de un puerto.
 - `simap-core` no llama a `simap-notifications` por HTTP: los eventos pasan por RabbitMQ y el receptor de eventos.
 - Módulos de `simap-core`: usuarios y roles, máquinas y componentes, documentos técnicos, mantenimientos, reportes y QR, lecturas y semáforo. Las capacidades de IA, auditoría de IA y recepción de eventos RabbitMQ viven en sus propios microservicios.
+
+### Inicialización del administrador semilla
+
+Flyway prepara el esquema y siembra los catálogos, permisos y roles. Después de las migraciones, un `ApplicationRunner` ejecuta el caso de uso en todos los perfiles. Si hace falta crear un administrador, JDBC bloquea el rol `ADMINISTRADOR` por nombre, vuelve a comprobar su existencia dentro de la transacción y guarda el hash generado por el adaptador BCrypt. El bloqueo coordina las inicializaciones que usan el mismo protocolo. [Administrador semilla en el README](apps/simap-core/README.md#administrador-semilla).
 
 ## Alcance del MVP
 
@@ -153,7 +161,7 @@ Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Doc
 - El asistente del técnico envía al modelo solo la pregunta, datos de la máquina y los índices de sus manuales; responde con documento y página. Nunca se envía un PDF completo.
 - El **servicio auditor de IA** valida calidad y regresiones con **Promptfoo** y registra trazas, tokens, modelo, latencia y usuario con **Langfuse** (complementando el registro de consumo en `ai_usage`). Timeout y respuesta de respaldo si la inferencia falla.
 - El semáforo no usa IA: es un cálculo determinista.
-- QVAC corre los modelos en la propia infraestructura y expone una API compatible con OpenAI; hay que dimensionar CPU y RAM del servidor según el modelo elegido (ver "Por decidir").
+- QVAC corre los modelos en la propia infraestructura y expone una API compatible con OpenAI; usa **Whisper Small Q8** (voz) y **Qwen3 1.7B Q4** (LLM) en una instancia `m7i-flex.large` propia. Mediciones y límites en `infra/README.md`, sección "QVAC en AWS".
 
 ## Convenciones de trabajo
 
@@ -187,8 +195,11 @@ Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Doc
 
 ## Por decidir
 
+- Acordar la duración definitiva del JWT y decidir si habrá renovación. El valor inicial es de 15 minutos por defecto, configurable de 1 a 15 minutos.
+- Validar el consumo SSE con frontend.
+- Coordinar con la HU #32 la propuesta de búsqueda indexada de correos, condicionada al saneamiento de colisiones y a la unicidad canónica. La HU #31 conserva el recorrido actual.
+- Acordar CORS y la limitación de intentos de login en los issues [#111](https://github.com/DylanSrz/SIMAP/issues/111) y [#112](https://github.com/DylanSrz/SIMAP/issues/112).
 - Carpeta definitiva de cada servicio nuevo en `apps/` (propuestas en la tabla de arquitectura).
-- Dónde corre QVAC: qué modelo, cuánta RAM necesita y si cabe en la instancia de AWS; si no, cómo se ejecuta en la demo.
 - Idioma de los identificadores del código (el modelo de datos está en español).
 
 ## Registro de decisiones del equipo
@@ -205,3 +216,7 @@ Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Doc
 | 16 dic | Alcance del MVP: solo motores eléctricos, con modelo de datos genérico (`maquina` + `tipo_maquina`) para sumar generadores y transformadores en el futuro. Confirmado por el PO | Hilo de Slack #todo-simap |
 | 16 dic | Dueños: receptor de eventos, Dylan; servicio de IA y auditor de IA, Mateo. Lenguajes: receptor de eventos en NestJS; servicio de IA y auditor de IA en Python | Hilo de Slack #todo-simap |
 | 17 dic | Modelo de datos relacional en 3FN (39 tablas en 3 esquemas: `public`, `auditoria` y `notificaciones`), criterio de 25 enums frente a 12 catálogos y DDL separado para `simap-core` y `simap-notifications` | `docs/datos/modelo-datos.md`, PR #91, Notion |
+| 26 dic | Crear el administrador semilla durante el arranque de `simap-core`, después de Flyway. | [Decisión en la PR #99](https://github.com/DylanSrz/SIMAP/pull/99#issuecomment-8095432373) · [Issue #100](https://github.com/DylanSrz/SIMAP/issues/100) · [PR #103](https://github.com/DylanSrz/SIMAP/pull/103) |
+| 29 dic | Aceptar para el MVP la política de contraseñas del administrador semilla. | [Revisión de la PR #103](https://github.com/DylanSrz/SIMAP/pull/103#pullrequestreview-6545335666) · [Reglas en el README](apps/simap-core/README.md#administrador-semilla) |
+| 29 dic | QVAC corre en una segunda instancia `m7i-flex.large`, separada de los demás servicios, con Whisper Small Q8 y Qwen3 1.7B Q4. Si falla, el operador escribe el reporte (regla 10) | `infra/README.md`, issue #50, Notion |
+| 31 dic 2026 | Ratificar los ADR 0010, 0011 y 0012 de la HU #31, incluida la incorporación de `spring-boot-starter-oauth2-resource-server`. | [Revisión de Dylan en el PR #110](https://github.com/DylanSrz/SIMAP/pull/110#pullrequestreview-6577447344) |
