@@ -61,7 +61,7 @@ Para conservar los tokens entre reinicios locales, guarda la clave en un almacé
 
 En cada destino de despliegue, confirma que el mecanismo de secretos entrega una clave distinta por ambiente y la misma clave a las réplicas del ambiente. Publica el login y las rutas Bearer detrás de HTTPS. Cambiar la clave invalida los tokens que usaban la anterior.
 
-La duración definitiva del JWT y una posible renovación están pendientes de acuerdo. Consulta el [ADR 0010 sobre emisión y validación de JWT](../../docs/adr/0010-jwt-simap-core.md).
+El valor inicial del JWT es de 15 minutos por defecto. Su duración definitiva y una posible renovación están pendientes de acuerdo. Consulta el [ADR 0010 sobre emisión y validación de JWT](../../docs/adr/0010-jwt-simap-core.md).
 
 ## Base de datos y migraciones Flyway
 
@@ -154,7 +154,7 @@ El endpoint `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` expone un flu
 
 La apertura requiere `MAQUINA_VER` y un Bearer vigente. Usa `fetch` en modo streaming porque `EventSource` nativo no permite añadir el encabezado `Authorization`.
 
-Quedan pendientes la validación del contrato con frontend y la revisión de los cambios del broker por Valentina.
+Queda pendiente la validación del contrato con frontend.
 
 ```javascript
 const respuesta = await fetch(

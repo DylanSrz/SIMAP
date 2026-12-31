@@ -1,6 +1,6 @@
 # ADR 0012: Vigencia del JWT en los streams SSE de lecturas
 
-- Estado: provisional, pendiente de ratificación del equipo en el PR #110
+- Estado: aceptada
 - Fecha: 2026-12-31
 - Relacionada con: [issue #31](https://github.com/DylanSrz/SIMAP/issues/31), [ADR 0010](0010-jwt-simap-core.md) y [ADR 0011](0011-login-y-autorizacion-http.md)
 
@@ -20,4 +20,4 @@ Una respuesta SSE ya abierta se completa con su estado HTTP original. Si al venc
 
 El cliente debe consumir SSE con un `fetch` que lleve `Authorization: Bearer`. La reconexión requiere un token vigente. El histórico paginado recupera los huecos y el cliente deduplica usando `deviceId` y `registradoEn`.
 
-Quedan pendientes la validación de este contrato con frontend y la revisión de los cambios del broker por Valentina.
+Queda pendiente la validación de este contrato con frontend.

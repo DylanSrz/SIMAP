@@ -1,12 +1,12 @@
 # ADR 0010: Emisión y validación de JWT en simap-core
 
-- Estado: provisional, pendiente de ratificación del equipo en el PR #110
+- Estado: aceptada
 - Fecha: 2026-12-31
 - Relacionada con: [issue #31](https://github.com/DylanSrz/SIMAP/issues/31) y [ADR 0008](0008-bcrypt-administrador-semilla.md)
 
 ## Contexto
 
-SIMAP requiere un token de acceso que represente la identidad del usuario, sus códigos de permiso y su expiración. El responsable de la HU adopta esta decisión para la implementación. La revisión del equipo se realizará en el PR.
+SIMAP requiere un token de acceso que represente la identidad del usuario, sus códigos de permiso y su expiración. Dylan ratificó la decisión en la revisión del PR #110.
 
 ## Dependencias
 
@@ -24,7 +24,7 @@ Se fija HS256 en emisión y validación bajo el supuesto de que solo `simap-core
 - `iss` es `simap-core` y `aud` identifica a `simap-api`.
 - `permisos` contiene los códigos asignados. Una colección vacía representa cero permisos. Los nombres de roles, el correo, el nombre y las credenciales quedan fuera del token.
 - `iat` y `exp` se expresan en segundos enteros desde la época Unix. El reloj de emisión se trunca a segundos y `exp` coincide con la expiración devuelta por el puerto.
-- La vigencia es `15m` por defecto y admite duraciones en segundos enteros entre `1m` y `15m`. La emisión puede perder la fracción de un segundo al alinearse con la representación del token.
+- La vigencia inicial es `15m` por defecto y admite duraciones en segundos enteros entre `1m` y `15m`. La emisión puede perder la fracción de un segundo al alinearse con la representación del token.
 - La duración definitiva y una posible renovación quedan pendientes de acuerdo. Mientras tanto, se conserva la vigencia actual.
 
 ## Validación y consecuencias

@@ -1,6 +1,6 @@
 # ADR 0011: Login y autorización HTTP transitoria en simap-core
 
-- Estado: provisional, pendiente de ratificación del equipo en el PR #110
+- Estado: aceptada
 - Fecha: 2026-12-31
 - Relacionada con: [issue #31](https://github.com/DylanSrz/SIMAP/issues/31), [issue #33](https://github.com/DylanSrz/SIMAP/issues/33) y [ADR 0010](0010-jwt-simap-core.md)
 
