@@ -1,65 +1,32 @@
-import { HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { catchError, switchMap, throwError } from 'rxjs';
+import { tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { SIN_TOKEN } from '../http/contexto-http';
 import { SesionService } from './sesion.service';
 import { SesionStore } from './sesion.store';
 
 /**
- * Agrega el JWT a las peticiones de la API. Ante un 401 renueva el token y repite
- * la petición una vez; si vuelve a fallar con 401, da la sesión por terminada.
+ * Agrega el JWT a las peticiones de la API y, ante un 401, da la sesión por terminada.
+ * El token no sale hacia el login ni hacia otros dominios, por ejemplo una URL firmada de S3.
  */
 export const authInterceptor: HttpInterceptorFn = (peticion, siguiente) => {
-  // El token nunca sale hacia otros dominios, por ejemplo una URL firmada de S3.
-  const esDeLaApi = peticion.url.startsWith(`${environment.apiUrl}/`);
-  if (!esDeLaApi || peticion.context.get(SIN_TOKEN)) {
+  const store = inject(SesionStore);
+  const sesion = inject(SesionService);
+  const token = store.token();
+
+  if (token === null || !peticion.url.startsWith(`${environment.apiUrl}/`)) {
     return siguiente(peticion);
   }
 
-  const store = inject(SesionStore);
-  const sesion = inject(SesionService);
-  const tokenEnviado = store.token();
-
-  return siguiente(conToken(peticion, tokenEnviado)).pipe(
-    catchError((error: unknown) => {
-      if (!es401(error) || tokenEnviado === null) {
-        return throwError(() => error);
-      }
-      const reintentar = (token: string) =>
-        siguiente(conToken(peticion, token)).pipe(
-          catchError((segundoError: unknown) => {
-            if (es401(segundoError)) {
-              sesion.expirar();
-            }
-            return throwError(() => segundoError);
-          }),
-        );
-
-      // Otra petición pudo renovar el token mientras esta esperaba respuesta.
-      const tokenActual = store.token();
-      if (tokenActual !== null && tokenActual !== tokenEnviado) {
-        return reintentar(tokenActual);
-      }
-      // Si el usuario cerró sesión mientras tanto, no se abre otra.
-      if (tokenActual === null) {
-        return throwError(() => error);
-      }
-      return sesion.renovar().pipe(
-        // Un fallo de la renovación se informa con el 401 original.
-        catchError(() => throwError(() => error)),
-        switchMap(reintentar),
-      );
+  return siguiente(peticion.clone({ setHeaders: { Authorization: `Bearer ${token}` } })).pipe(
+    tap({
+      error: (error: unknown) => {
+        const es401 = error instanceof HttpErrorResponse && error.status === 401;
+        // Un 401 que llega tarde no debe cerrar una sesión más nueva.
+        if (es401 && store.token() === token) {
+          sesion.expirar();
+        }
+      },
     }),
   );
 };
-
-function conToken(peticion: HttpRequest<unknown>, token: string | null): HttpRequest<unknown> {
-  return token === null
-    ? peticion
-    : peticion.clone({ setHeaders: { Authorization: `Bearer ${token}` } });
-}
-
-function es401(error: unknown): boolean {
-  return error instanceof HttpErrorResponse && error.status === 401;
-}

@@ -18,7 +18,16 @@ export class ErrorApi extends Error {
   readonly estado: number;
 
   constructor(readonly original: HttpErrorResponse) {
-    super(MENSAJES[original.status] ?? MENSAJE_GENERAL, { cause: original });
+    super(mensajePara(original), { cause: original });
     this.estado = original.status;
   }
+}
+
+/** simap-core explica los rechazos 4xx en `mensaje`. Los 5xx no dan detalles al usuario. */
+function mensajePara({ status, error }: HttpErrorResponse): string {
+  const mensaje = (error as { mensaje?: unknown } | null)?.mensaje;
+  if (status >= 400 && status < 500 && typeof mensaje === 'string') {
+    return mensaje;
+  }
+  return MENSAJES[status] ?? MENSAJE_GENERAL;
 }

@@ -3,17 +3,16 @@ import { Permiso } from './permisos';
 import { Sesion } from './sesion.model';
 
 /**
- * Estado de la sesión. El token vive solo en memoria: en localStorage
- * lo podría leer cualquier script inyectado en la página.
+ * Estado de la sesión. El token vive solo en memoria: en localStorage lo podría
+ * leer cualquier script inyectado en la página. Al recargar hay que ingresar de nuevo.
  */
 @Injectable({ providedIn: 'root' })
 export class SesionStore {
   private readonly sesion = signal<Sesion | null>(null);
 
-  readonly usuario = computed(() => this.sesion()?.usuario ?? null);
-  readonly token = computed(() => this.sesion()?.tokenAcceso ?? null);
+  readonly token = computed(() => this.sesion()?.token ?? null);
   readonly autenticado = computed(() => this.sesion() !== null);
-  private readonly permisos = computed(() => new Set(this.usuario()?.permisos));
+  private readonly permisos = computed(() => new Set(this.sesion()?.permisos));
 
   establecer(sesion: Sesion): void {
     this.sesion.set(sesion);
