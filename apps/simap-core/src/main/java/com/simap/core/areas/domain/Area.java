@@ -1,5 +1,6 @@
 package com.simap.core.areas.domain;
 
+import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 
 /**
@@ -31,6 +32,9 @@ public final class Area {
         this.id = id;
         this.codigo = normalizarCodigo(codigo);
         this.nombre = normalizarNombre(nombre);
+        if (descripcion != null) {
+            validarTexto(descripcion, "La descripción del área");
+        }
         this.descripcion = descripcion;
         this.areaPadreId = areaPadreId;
         this.activa = activa;
@@ -112,6 +116,7 @@ public final class Area {
         if (nombreNormalizado.codePointCount(0, nombreNormalizado.length()) > LONGITUD_MAX_NOMBRE) {
             throw new IllegalArgumentException("El nombre del área no puede superar " + LONGITUD_MAX_NOMBRE + " caracteres");
         }
+        validarTexto(nombreNormalizado, "El nombre del área");
         return nombreNormalizado;
     }
 
@@ -123,7 +128,18 @@ public final class Area {
         if (codigoNormalizado.codePointCount(0, codigoNormalizado.length()) > LONGITUD_MAX_CODIGO) {
             throw new IllegalArgumentException("El código del área no puede superar " + LONGITUD_MAX_CODIGO + " caracteres");
         }
+        validarTexto(codigoNormalizado, "El código del área");
         return codigoNormalizado;
+    }
+
+    private static void validarTexto(String texto, String campo) {
+        if (texto.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException(campo + " no puede contener el carácter nulo (U+0000)");
+        }
+        // El codificador detecta sustitutos UTF-16 aislados antes de que se reemplacen al convertir a UTF-8.
+        if (!StandardCharsets.UTF_8.newEncoder().canEncode(texto)) {
+            throw new IllegalArgumentException(campo + " debe ser representable en UTF-8");
+        }
     }
 
     private static String quitarEspaciosExteriores(String texto) {

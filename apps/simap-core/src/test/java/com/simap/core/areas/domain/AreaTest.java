@@ -41,6 +41,45 @@ class AreaTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"\0", "\uD800", "\uDC00"})
+    void rechazaTextoIncompatibleEnCadaCampoAlCrear(String caracter) {
+        assertThrows(IllegalArgumentException.class,
+                () -> Area.crear("BOD-01", "Bodega" + caracter, null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> Area.crear("BOD-01" + caracter, "Bodega", null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> Area.crear("BOD-01", "Bodega", "Patio" + caracter, null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\0", "\uD800", "\uDC00"})
+    void rechazaTextoIncompatibleEnCadaCampoAlReconstruir(String caracter) {
+        assertThrows(IllegalArgumentException.class,
+                () -> Area.reconstruir(42L, "BOD-01", "Bodega" + caracter, null, null, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> Area.reconstruir(42L, "BOD-01" + caracter, "Bodega", null, null, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> Area.reconstruir(42L, "BOD-01", "Bodega", "Patio" + caracter, null, true));
+    }
+
+    @Test
+    void conservaUnicodeSuplementarioYLaDescripcionSinRecortar() {
+        String descripcion = " \u00A0Acceso por el patio 🛠\n";
+        Area creada = Area.crear(" 𐐀-01 ", " Almacén 🛠 ", descripcion, null);
+        Area reconstruida = Area.reconstruir(42L, creada.codigo(), creada.nombre(), creada.descripcion(), null, true);
+
+        assertEquals("𐐀-01", creada.codigo());
+        assertEquals("Almacén 🛠", creada.nombre());
+        assertEquals(descripcion, creada.descripcion());
+        assertEquals(descripcion, reconstruida.descripcion());
+
+        reconstruida.renombrar(" Patio 🚪 ");
+
+        assertEquals("Patio 🚪", reconstruida.nombre());
+        assertEquals(descripcion, reconstruida.descripcion());
+    }
+
+    @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"   ", "\t\n", "\u00A0"})
     void rechazaNombresAusentesOEnBlanco(String nombre) {
@@ -143,6 +182,17 @@ class AreaTest {
 
         assertThrows(IllegalArgumentException.class, () -> area.renombrar("a".repeat(121)));
         assertEquals("Bodega", area.nombre());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\0", "\uD800", "\uDC00"})
+    void conservaElNombreYElEstadoSiElRenombradoContieneTextoIncompatible(String caracter) {
+        Area area = Area.reconstruir(42L, "BOD-01", "Bodega", null, null, false);
+
+        assertThrows(IllegalArgumentException.class, () -> area.renombrar("Almacén" + caracter));
+
+        assertEquals("Bodega", area.nombre());
+        assertFalse(area.activa());
     }
 
     @Test
