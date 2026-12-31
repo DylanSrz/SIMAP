@@ -69,8 +69,8 @@ class MqttLecturasConfiguracion {
     }
 
     @Bean
-    BrokerLecturasSse brokerLecturasSse(LecturasSsePropiedades propiedades, Clock relojJwt) {
-        return new BrokerLecturasSse(propiedades, relojJwt);
+    BrokerLecturasSse brokerLecturasSse(LecturasSsePropiedades propiedades, Clock relojAplicacion) {
+        return new BrokerLecturasSse(propiedades, relojAplicacion);
     }
 
     @Bean

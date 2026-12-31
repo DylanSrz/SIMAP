@@ -125,6 +125,10 @@ Para las rutas protegidas, envía `Authorization: Bearer <token>`. En Swagger UI
 
 Las rutas protegidas devuelven `400` para errores clasificados por Spring Security como `invalid_request`, `401` si falta el Bearer o si se clasifica como `invalid_token`, incluido un token vencido, y `403` si el token válido carece del permiso. Estas respuestas llevan `WWW-Authenticate: Bearer`. Los fallos operativos del login o de la validación Bearer responden `500` con un mensaje genérico y se registran como eventos sanitizados. Consulta el [ADR 0010](../../docs/adr/0010-login-y-autorizacion-http.md).
 
+### Incorporar una ruta protegida antes de la HU #33
+
+En `SeguridadHttpConfiguracion`, agrega una regla con el método y la ruta exactos antes de `anyRequest().denyAll()`. Usa `hasAuthority("CODIGO_DEL_PERMISO")` con un código del catálogo, como en `GET /api/v1/maquinas/{codigoInterno}/umbrales` con `MAQUINA_VER`. Conserva `denyAll()` como regla final y verifica `401` sin Bearer, `403` sin el permiso y acceso con el código requerido.
+
 ### Límites operativos del login
 
 - La consulta normaliza en Java con `Locale.ROOT` y lee ID y correo por lotes. Puede recorrer toda la tabla de usuarios por intento. El tamaño de lote acota el trabajo en memoria del cliente JDBC por lectura, mientras que el coste total crece con el número de cuentas. El diseño prioriza reconocer la misma equivalencia de Unicode que el administrador semilla, aun cuando `LOWER` de PostgreSQL difiera.

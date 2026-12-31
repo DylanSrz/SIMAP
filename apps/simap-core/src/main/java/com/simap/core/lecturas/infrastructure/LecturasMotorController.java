@@ -52,6 +52,8 @@ class LecturasMotorController {
             description = "Serie paginada de lecturas del motor",
             content = @Content(schema = @Schema(implementation = LecturaMotorRespuesta.PaginaRespuesta.class)))
     @ApiResponse(responseCode = "400", description = "Código de motor, rango de fechas o parámetros de paginación inválidos")
+    @ApiResponse(responseCode = "401", description = "Bearer ausente, inválido o vencido")
+    @ApiResponse(responseCode = "403", description = "Falta el permiso MAQUINA_VER")
     @ApiResponse(responseCode = "404", description = "Código interno de máquina desconocido", content = @Content)
     ResponseEntity<?> consultarHistorico(
             @PathVariable String codigoInterno,
@@ -97,6 +99,8 @@ class LecturasMotorController {
             description = "Estado actual y última lectura del motor",
             content = @Content(schema = @Schema(implementation = LecturaMotorRespuesta.LecturaActualRespuesta.class)))
     @ApiResponse(responseCode = "400", description = "Código interno de máquina inválido")
+    @ApiResponse(responseCode = "401", description = "Bearer ausente, inválido o vencido")
+    @ApiResponse(responseCode = "403", description = "Falta el permiso MAQUINA_VER")
     @ApiResponse(responseCode = "404", description = "Código interno de máquina desconocido", content = @Content)
     ResponseEntity<?> consultarActual(@PathVariable String codigoInterno) {
         try {

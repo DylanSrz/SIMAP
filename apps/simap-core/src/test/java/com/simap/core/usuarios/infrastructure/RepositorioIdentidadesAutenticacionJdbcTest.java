@@ -6,6 +6,7 @@ import com.simap.core.usuarios.domain.IdentidadAutenticable;
 import com.simap.core.usuarios.domain.NormalizacionCorreo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentMatchers;
@@ -13,6 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,13 +24,16 @@ import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -38,11 +44,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -209,17 +218,52 @@ class RepositorioIdentidadesAutenticacionJdbcTest {
     }
 
     @Test
-    void propagaUnFalloOperativoSinLosDetallesDelAdaptador() {
+    void propagaUnFalloOperativoSinLosDetallesDelAdaptador(CapturedOutput salida) {
         JdbcTemplate jdbcConFallo = mock(JdbcTemplate.class);
         when(jdbcConFallo.query(anyString(), any(PreparedStatementSetter.class),
                 ArgumentMatchers.<ResultSetExtractor<?>>any()))
-                .thenThrow(new DataAccessResourceFailureException("detalle interno de prueba"));
+                .thenThrow(new DataAccessResourceFailureException("detalle interno de prueba",
+                        new SQLException("causa interna de prueba", "42501")));
         var repositorioConFallo = new RepositorioIdentidadesAutenticacionJdbc(jdbcConFallo, gestor);
 
         assertThatThrownBy(() -> repositorioConFallo.buscarPorCorreoNormalizado(CORREO))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("No se pudo consultar la identidad para autenticación")
                 .hasNoCause();
+        assertThat(salida.getAll()).contains("Fallo JDBC al consultar la identidad y los permisos (SQLState 42501)")
+                .doesNotContain("detalle interno de prueba", "causa interna de prueba", CORREO);
+    }
+
+    @Test
+    void registraElFalloAlConfirmarLaTransaccionSinExponerLaCausa(CapturedOutput salida) {
+        var gestorConFallo = mock(PlatformTransactionManager.class);
+        when(gestorConFallo.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        doThrow(new TransactionSystemException("detalle interno de confirmación",
+                new SQLException("causa interna de confirmación", "08006")))
+                .when(gestorConFallo).commit(any());
+        var jdbcSinFilas = mock(JdbcTemplate.class);
+        doReturn(List.of()).when(jdbcSinFilas).query(anyString(), any(PreparedStatementSetter.class),
+                ArgumentMatchers.<ResultSetExtractor<?>>any());
+
+        assertThatThrownBy(() -> new RepositorioIdentidadesAutenticacionJdbc(jdbcSinFilas, gestorConFallo)
+                .buscarPorCorreoNormalizado(CORREO))
+                .isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("No se pudo consultar la identidad para autenticación")
+                .hasNoCause();
+        assertThat(salida.getAll()).contains("Fallo JDBC al gestionar la transacción de autenticación (SQLState 08006)")
+                .doesNotContain("detalle interno de confirmación", "causa interna de confirmación", CORREO);
+    }
+
+    @Test
+    void omiteUnSqlStateQueContieneTextoAjenoAlCodigo(CapturedOutput salida) {
+        var gestorConFallo = mock(PlatformTransactionManager.class);
+        when(gestorConFallo.getTransaction(any())).thenThrow(new TransactionSystemException("detalle interno",
+                new SQLException("causa interna", "08006 dato sensible")));
+        var repo = new RepositorioIdentidadesAutenticacionJdbc(jdbc, gestorConFallo);
+
+        assertThatThrownBy(() -> repo.buscarPorCorreoNormalizado(CORREO)).hasNoCause();
+        assertThat(salida.getAll()).contains("Fallo JDBC al gestionar la transacción de autenticación")
+                .doesNotContain("SQLState", "detalle interno", "causa interna", "dato sensible", CORREO);
     }
 
     private Resultado buscar(String correo) {

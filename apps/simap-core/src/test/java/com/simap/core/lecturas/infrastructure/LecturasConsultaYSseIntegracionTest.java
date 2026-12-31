@@ -33,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -88,8 +89,8 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
     @Autowired
     private EmisorTokenAcceso emisorToken;
 
-    @MockitoBean(name = "relojJwt")
-    private Clock relojJwt;
+    @MockitoBean(name = "relojAplicacion")
+    private Clock relojAplicacion;
 
     private final AtomicReference<Instant> ahora = new AtomicReference<>(AHORA);
 
@@ -99,7 +100,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
     @BeforeEach
     void prepararBaseDeDatos() {
         ahora.set(AHORA);
-        when(relojJwt.instant()).thenAnswer(invocacion -> ahora.get());
+        when(relojAplicacion.instant()).thenAnswer(invocacion -> ahora.get());
         brokerSse.completarSuscriptoresDe("MOT-001");
         brokerSse.completarSuscriptoresDe("MOT-002");
 
@@ -123,7 +124,7 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
     @Test
     void rechazaLaAperturaSiElJwtVenceDespuesDeAutenticarse() throws Exception {
         var token = emisorToken.emitir(1, Set.of("MAQUINA_VER"));
-        when(relojJwt.instant()).thenReturn(AHORA, token.expiraEn());
+        when(relojAplicacion.instant()).thenReturn(AHORA, token.expiraEn());
 
         mvc.perform(get(STREAM).header(HttpHeaders.AUTHORIZATION, "Bearer " + token.valor())
                         .param("expiraEn", token.expiraEn().plusSeconds(1000).toString()))
@@ -420,12 +421,18 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
     }
 
     @Test
-    void documentaLosTresEndpointsDeLecturasEnOpenApi() throws Exception {
-        mvc.perform(get("/v3/api-docs"))
+    void documentaLecturasYLosErroresDeSeguridadEnOpenApi() throws Exception {
+        var contrato = mvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/api/v1/maquinas/{codigoInterno}/lecturas'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/maquinas/{codigoInterno}/lecturas/actual'].get").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/maquinas/{codigoInterno}/lecturas/stream'].get").exists());
+        String motor = "$.paths['/api/v1/maquinas/{codigoInterno}";
+        for (String operacion : List.of("/lecturas'].get", "/lecturas/actual'].get",
+                "/umbrales'].get", "/umbrales'].put")) {
+            contrato.andExpect(jsonPath(motor + operacion + ".responses['401']").exists())
+                    .andExpect(jsonPath(motor + operacion + ".responses['403']").exists());
+        }
     }
 
     private void crearMaquina(String codigoInterno, String nombre, String estado) {

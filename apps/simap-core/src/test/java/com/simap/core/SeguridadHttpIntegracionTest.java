@@ -102,7 +102,7 @@ class SeguridadHttpIntegracionTest extends SoportePostgresTest {
     @Autowired
     private JwtDecoder decodificador;
     @Autowired
-    private Clock relojJwt;
+    private Clock relojAplicacion;
 
     @MockitoSpyBean
     private RepositorioIdentidadesAutenticacion repositorio;
@@ -283,7 +283,7 @@ class SeguridadHttpIntegracionTest extends SoportePostgresTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
 
-        Instant vencimiento = relojJwt.instant().truncatedTo(ChronoUnit.SECONDS);
+        Instant vencimiento = relojAplicacion.instant().truncatedTo(ChronoUnit.SECONDS);
         var claims = JwtClaimsSet.builder().subject("42").issuer("simap-core").audience(List.of("simap-api"))
                 .issuedAt(vencimiento.minusSeconds(60)).expiresAt(vencimiento).claim("permisos", List.of(VER)).build();
         var expirado = codificador.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims));

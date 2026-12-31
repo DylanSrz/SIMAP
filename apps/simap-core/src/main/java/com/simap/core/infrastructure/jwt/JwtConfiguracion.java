@@ -43,7 +43,7 @@ class JwtConfiguracion {
     }
 
     @Bean
-    Clock relojJwt() {
+    Clock relojAplicacion() {
         return Clock.systemUTC();
     }
 
@@ -53,14 +53,14 @@ class JwtConfiguracion {
     }
 
     @Bean
-    EmisorTokenAcceso emisorTokenAcceso(JwtEncoder codificadorJwt, Clock relojJwt) {
-        return new EmisorTokenAccesoJwt(codificadorJwt, relojJwt, vigencia);
+    EmisorTokenAcceso emisorTokenAcceso(JwtEncoder codificadorJwt, Clock relojAplicacion) {
+        return new EmisorTokenAccesoJwt(codificadorJwt, relojAplicacion, vigencia);
     }
 
     @Bean
-    JwtDecoder decodificadorJwt(Clock relojJwt) {
+    JwtDecoder decodificadorJwt(Clock relojAplicacion) {
         var decodificador = NimbusJwtDecoder.withSecretKey(clave).macAlgorithm(ALGORITMO).build();
-        decodificador.setJwtValidator(new ValidadorTokenAccesoJwt(relojJwt, vigencia));
+        decodificador.setJwtValidator(new ValidadorTokenAccesoJwt(relojAplicacion, vigencia));
         return token -> decodificarSinDetalles(decodificador, token);
     }
 
