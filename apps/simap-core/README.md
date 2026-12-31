@@ -129,11 +129,11 @@ Las cinco rutas permanecen deshabilitadas en todos los perfiles. Spring no regis
 | `PATCH /api/v1/areas/{id}` | ID entero positivo y JSON con solo `nombre` | 200 con el área renombrada | 400 ID o datos inválidos, 404 área inexistente, 409 nombre duplicado |
 | `PATCH /api/v1/areas/{id}/desactivar` | ID entero positivo, sin cuerpo | 200 con el área inactiva | 400 ID inválido, 404 área inexistente, 409 si el área o sus descendientes tienen motores activos |
 
-Cada área se representa con `id`, `codigo`, `nombre`, `descripcion`, `areaPadreId` y `activo`. Los errores del controlador incluyen `mensaje`. Si existen motores activos, el 409 agrega `cantidadMotoresActivos` como número. Ante un fallo interno, el controlador devuelve un 500 genérico sin detalles de persistencia.
+Cada área se representa con `id`, `codigo`, `nombre`, `descripcion`, `areaPadreId` y `activo`. Los errores del controlador incluyen `mensaje`. El 400 explica qué dato de entrada se debe corregir, por ejemplo el cuerpo JSON, el identificador o un campo del área. Si existen motores activos en el área o sus descendientes, el 409 agrega `cantidadMotoresActivos` con el total. Los fallos internos, incluidos los datos inconsistentes al reconstruir un área, se registran internamente y devuelven un 500 genérico sin detalles de persistencia.
 
 ### Coordinación con el inventario de motores (HU #35)
 
-La desactivación cuenta los motores del área y de todos sus descendientes. Considera activos los estados `ACTIVA` y `EN_MANTENIMIENTO` y excluye `PENDIENTE_ACTIVACION` y `FUERA_DE_SERVICIO`. Si el total es cero, solo cambia el estado del área solicitada. Una subárea puede seguir activa bajo un ancestro inactivo. Para crear una subárea se exige que su padre inmediato esté activo. El administrador sigue proporcionando el código obligatorio y único. Los nombres siguen reservados aunque el área esté inactiva.
+La desactivación cuenta los motores del área y de todos sus descendientes. Considera activos los estados `ACTIVA` y `EN_MANTENIMIENTO` y excluye `PENDIENTE_ACTIVACION` y `FUERA_DE_SERVICIO`. Si el total es cero, solo cambia el estado del área solicitada. Una subárea puede seguir activa bajo un ancestro inactivo. Para crear una subárea se exige que su padre inmediato esté activo. El administrador proporciona el código obligatorio. Los nombres y códigos se reservan globalmente, incluso cuando el área está inactiva.
 
 La desactivación bloquea el área y sus ancestros. La creación de una subárea bloquea el padre y sus ancestros antes de consultar su estado. Ambas operaciones adquieren los bloqueos por ID ascendente y los mantienen hasta finalizar la transacción.
 
