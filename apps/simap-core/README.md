@@ -61,7 +61,7 @@ Para conservar los tokens entre reinicios locales, guarda la clave en un almacé
 
 En cada destino de despliegue, confirma que el mecanismo de secretos entrega una clave distinta por ambiente y la misma clave a las réplicas del ambiente. Publica el login y las rutas Bearer detrás de HTTPS. Cambiar la clave invalida los tokens que usaban la anterior.
 
-[ADR 0009 sobre emisión y validación de JWT](../../docs/adr/0009-jwt-simap-core.md).
+La duración definitiva del JWT y una posible renovación están pendientes de acuerdo. Consulta el [ADR 0010 sobre emisión y validación de JWT](../../docs/adr/0010-jwt-simap-core.md).
 
 ## Base de datos y migraciones Flyway
 
@@ -123,7 +123,7 @@ Para las rutas protegidas, envía `Authorization: Bearer <token>`. En Swagger UI
 | `GET /api/v1/referencia/maquinas/{codigo}/requisito-manual`, `GET /api/v1/lecturas/recientes` | `MAQUINA_VER` en `dev & !prod`, 404 fuera de ese perfil |
 | Otras solicitudes | Denegadas por defecto |
 
-Las rutas protegidas devuelven `400` para errores clasificados por Spring Security como `invalid_request`, `401` si falta el Bearer o si se clasifica como `invalid_token`, incluido un token vencido, y `403` si el token válido carece del permiso. Estas respuestas llevan `WWW-Authenticate: Bearer`. Los fallos operativos del login o de la validación Bearer responden `500` con un mensaje genérico y se registran como eventos sanitizados. Consulta el [ADR 0010](../../docs/adr/0010-login-y-autorizacion-http.md).
+Las rutas protegidas devuelven `400` para errores clasificados por Spring Security como `invalid_request`, `401` si falta el Bearer o si se clasifica como `invalid_token`, incluido un token vencido, y `403` si el token válido carece del permiso. Estas respuestas llevan `WWW-Authenticate: Bearer`. Los fallos operativos del login o de la validación Bearer responden `500` con un mensaje genérico y se registran como eventos sanitizados. Consulta el [ADR 0011](../../docs/adr/0011-login-y-autorizacion-http.md).
 
 ### Incorporar una ruta protegida antes de la HU #33
 
@@ -131,10 +131,12 @@ En `SeguridadHttpConfiguracion`, agrega una regla con el método y la ruta exact
 
 ### Límites operativos del login
 
+La configuración de CORS se trata en el [issue #111](https://github.com/DylanSrz/SIMAP/issues/111) y la limitación de intentos en el [issue #112](https://github.com/DylanSrz/SIMAP/issues/112).
+
 - La consulta normaliza en Java con `Locale.ROOT` y lee ID y correo por lotes. Puede recorrer toda la tabla de usuarios por intento. El tamaño de lote acota el trabajo en memoria del cliente JDBC por lectura, mientras que el coste total crece con el número de cuentas. El diseño prioriza reconocer la misma equivalencia de Unicode que el administrador semilla, aun cuando `LOWER` de PostgreSQL difiera.
-- Antes de habilitar el login sobre datos preexistentes, revisa con la HU #32 las colisiones mediante la misma normalización Java, incluyendo cuentas inactivas. Usa un inventario autorizado de solo lectura y reporta conteos sin divulgar correos. El login rechaza cuentas ambiguas. Testcontainers demostró que esas colisiones son posibles, y la existencia de casos reales queda por comprobar. Una búsqueda indexada requiere sanear los conflictos y acordar la unicidad canónica en las escrituras con #32.
+- Antes de habilitar el login sobre datos preexistentes, revisa con la HU #32 las colisiones mediante la misma normalización Java, incluyendo cuentas inactivas. Usa un inventario autorizado de solo lectura y reporta conteos sin divulgar correos. El login rechaza cuentas ambiguas. Testcontainers demostró que esas colisiones son posibles, y la existencia de casos reales queda por comprobar. La HU #31 conserva el recorrido actual. Se propone incorporar la búsqueda indexada en #32 después de sanear las colisiones y garantizar la unicidad canónica en la base y en las escrituras.
 - El límite de 4096 bytes acota el cuerpo por solicitud. La comparación ficticia BCrypt de coste 12 evita omitir el trabajo BCrypt en los rechazos sin hash utilizable, aunque el coste del hash almacenado y la consulta pueden producir diferencias de tiempo. La aplicación carece de limitación de intentos. Para exponer el login a Internet, confirma los controles de abuso y la capacidad del entorno.
-- Los JWT autocontenidos conservan los permisos emitidos hasta `exp`. Cambios de permisos o desactivaciones posteriores surten efecto en el siguiente login, mientras que el token vigente puede seguir autorizando solicitudes. Consulta el [ADR 0009](../../docs/adr/0009-jwt-simap-core.md).
+- Los JWT autocontenidos conservan los permisos emitidos hasta `exp`. Cambios de permisos o desactivaciones posteriores surten efecto en el siguiente login, mientras que el token vigente puede seguir autorizando solicitudes. Consulta el [ADR 0010](../../docs/adr/0010-jwt-simap-core.md).
 
 ## Consumo del stream de lecturas en tiempo real (SSE)
 
@@ -151,6 +153,8 @@ El endpoint `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` expone un flu
 ### Consumo con Bearer y recuperación de huecos
 
 La apertura requiere `MAQUINA_VER` y un Bearer vigente. Usa `fetch` en modo streaming porque `EventSource` nativo no permite añadir el encabezado `Authorization`.
+
+Quedan pendientes la validación del contrato con frontend y la revisión de los cambios del broker por Valentina.
 
 ```javascript
 const respuesta = await fetch(
@@ -175,7 +179,7 @@ Pagina en orden ascendente y deduplica las lecturas del histórico y del flujo u
 - `400`: código de motor en blanco o mayor a 50 caracteres (JSON `{"mensaje": "..."}`).
 - `404`: máquina inexistente.
 - `503`: se alcanzó el límite de conexiones simultáneas por motor (`SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES`) o el servicio está apagándose ordenadamente.
-- `401` al abrir: Bearer ausente, inválido o vencido. `403`: falta `MAQUINA_VER`. Consulta el [ADR 0011](../../docs/adr/0011-vigencia-jwt-sse.md) para los detalles del cierre y la concurrencia.
+- `401` al abrir: Bearer ausente, inválido o vencido. `403`: falta `MAQUINA_VER`. Consulta el [ADR 0012](../../docs/adr/0012-vigencia-jwt-sse.md) para los detalles del cierre y la concurrencia.
 
 ## Administrador semilla
 

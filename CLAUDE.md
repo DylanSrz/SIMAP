@@ -71,6 +71,9 @@ Decisiones registradas en `docs/adr/`:
 - `0006`: frontend en Angular y despliegue en AWS (Amplify Hosting para el frontend, EC2 para los servicios).
 - `0007`: se descartan el auditor de señales MQTT y las órdenes predictivas.
 - `0008`: BCrypt para el administrador semilla con `spring-security-crypto`. [ADR 0008](docs/adr/0008-bcrypt-administrador-semilla.md).
+- `0010` (provisional): emisión y validación de JWT HS256 en simap-core. [ADR 0010](docs/adr/0010-jwt-simap-core.md).
+- `0011` (provisional): login y autorización HTTP por códigos de permiso con `spring-boot-starter-oauth2-resource-server`. [ADR 0011](docs/adr/0011-login-y-autorizacion-http.md).
+- `0012` (provisional): vigencia del JWT en lecturas SSE y consumo mediante Bearer y `fetch`. [ADR 0012](docs/adr/0012-vigencia-jwt-sse.md).
 
 ### Reglas de arquitectura hexagonal (obligatorias)
 
@@ -192,6 +195,11 @@ Modelo relacional en **3FN** sobre PostgreSQL (**39 tablas** en 3 esquemas). Doc
 
 ## Por decidir
 
+- Ratificar en el PR #110 las propuestas provisionales de los ADR 0010–0012, incluida la incorporación de `spring-boot-starter-oauth2-resource-server`.
+- Acordar la duración definitiva del JWT y decidir si habrá renovación. La implementación actual conserva la vigencia de 15 minutos por defecto, configurable de 1 a 15 minutos.
+- Validar el consumo SSE con frontend y revisar con Valentina los cambios del broker.
+- Coordinar con la HU #32 la propuesta de búsqueda indexada de correos, condicionada al saneamiento de colisiones y a la unicidad canónica. La HU #31 conserva el recorrido actual.
+- Acordar CORS y la limitación de intentos de login en los issues [#111](https://github.com/DylanSrz/SIMAP/issues/111) y [#112](https://github.com/DylanSrz/SIMAP/issues/112).
 - Carpeta definitiva de cada servicio nuevo en `apps/` (propuestas en la tabla de arquitectura).
 - Idioma de los identificadores del código (el modelo de datos está en español).
 

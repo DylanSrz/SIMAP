@@ -1,6 +1,6 @@
-# ADR 0009: Emisión y validación de JWT en simap-core
+# ADR 0010: Emisión y validación de JWT en simap-core
 
-- Estado: pendiente de revisión del equipo en el PR de la HU #31
+- Estado: provisional, pendiente de ratificación del equipo en el PR #110
 - Fecha: 2026-12-31
 - Relacionada con: [issue #31](https://github.com/DylanSrz/SIMAP/issues/31) y [ADR 0008](0008-bcrypt-administrador-semilla.md)
 
@@ -10,7 +10,7 @@ SIMAP requiere un token de acceso que represente la identidad del usuario, sus c
 
 ## Dependencias
 
-La emisión y validación usan `JwtEncoder` y `JwtDecoder` de `spring-security-oauth2-jose`, con Nimbus como dependencia transitiva. Durante la etapa JWT se declaró JOSE directamente para probarlo sin activar la seguridad HTTP. El [ADR 0010](0010-login-y-autorizacion-http.md) incorpora `spring-boot-starter-oauth2-resource-server`, gestionado por Spring Boot, y deja JOSE como dependencia transitiva del starter. También se consideró Nimbus directo, que trasladaría al proyecto más configuración JOSE y manejo de errores.
+La emisión y validación usan `JwtEncoder` y `JwtDecoder` de `spring-security-oauth2-jose`, con Nimbus como dependencia transitiva. Durante la etapa JWT se declaró JOSE directamente para probarlo sin activar la seguridad HTTP. El [ADR 0011](0011-login-y-autorizacion-http.md) incorpora `spring-boot-starter-oauth2-resource-server`, gestionado por Spring Boot, y deja JOSE como dependencia transitiva del starter. También se consideró Nimbus directo, que trasladaría al proyecto más configuración JOSE y manejo de errores.
 
 ## Firma y claves
 
@@ -25,6 +25,7 @@ Se fija HS256 en emisión y validación bajo el supuesto de que solo `simap-core
 - `permisos` contiene los códigos asignados. Una colección vacía representa cero permisos. Los nombres de roles, el correo, el nombre y las credenciales quedan fuera del token.
 - `iat` y `exp` se expresan en segundos enteros desde la época Unix. El reloj de emisión se trunca a segundos y `exp` coincide con la expiración devuelta por el puerto.
 - La vigencia es `15m` por defecto y admite duraciones en segundos enteros entre `1m` y `15m`. La emisión puede perder la fracción de un segundo al alinearse con la representación del token.
+- La duración definitiva y una posible renovación quedan pendientes de acuerdo. Mientras tanto, se conserva la vigencia actual.
 
 ## Validación y consecuencias
 
