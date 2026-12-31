@@ -43,7 +43,7 @@ Comprueba que la salida de `-v` indique Java 21. El ejecutable `java` del PATH p
 | `SIMAP_MQTT_TOPIC_LECTURAS` | `simap/maquinas/+/lecturas` | Tópico de suscripción de lecturas de sensores. |
 | `SIMAP_MQTT_QOS` | `1` | Nivel QoS de la suscripción MQTT. |
 | `SIMAP_MQTT_USERNAME` / `SIMAP_MQTT_PASSWORD` | *(vacío)* | Credenciales opcionales para brokers con autenticación (AWS). |
-| `SIMAP_LECTURAS_SSE_TIMEOUT_MS` | `300000` | Tiempo máximo (ms) de cada conexión SSE antes de reconexión automática del cliente (`0` sin timeout). |
+| `SIMAP_LECTURAS_SSE_TIMEOUT_MS` | `300000` | Timeout SSE en milisegundos. Se limita a la vigencia restante del JWT. Con `0` solo aplica el vencimiento del JWT. |
 | `SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES` | `50` | Máximo de suscriptores SSE simultáneos por motor (`503` si se supera). |
 | `SIMAP_LECTURAS_SSE_HEARTBEAT_MS` | `25000` | Intervalo (ms) del comentario `keep-alive` para mantener viva la conexión SSE tras proxies/ALB (`0` desactivado). |
 
@@ -137,24 +137,34 @@ El endpoint `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` expone un flu
 | `lectura` | Cada vez que se confirma en PostgreSQL (`afterCommit`) una lectura MQTT nueva del motor (incluye `id: <deviceId>:<epochMs>`) | `deviceId`, `codigoMotor`, `temperaturaC`, `humedadRelativaPct`, `registradoEn`, `recibidoEn`, `origen`, `fueraDeRango`, `extra` |
 | `:keep-alive` | Comentario SSE cada 25 s (`SIMAP_LECTURAS_SSE_HEARTBEAT_MS`) | Sin payload; mantiene viva la conexión tras proxies/ALB |
 
-### Reconexión y recuperación de huecos (referencia para `#81`)
+### Consumo con Bearer y recuperación de huecos
 
-- Cada conexión SSE expira a los **5 minutos** por defecto (`SIMAP_LECTURAS_SSE_TIMEOUT_MS=300000`) y el cliente reconecta automáticamente a los **3 s** (`retry: 3000`).
-- El servidor **no** reenvía eventos perdidos usando la cabecera `Last-Event-ID`.
-- Para no perder puntos en la gráfica en vivo durante una reconexión (por ejemplo con lecturas cada 2 s), al recibir el evento `conectado` tras reconectar se recomienda pedir el histórico desde la última marca temporal vista:
+La apertura requiere `MAQUINA_VER` y un Bearer vigente. Usa `fetch` en modo streaming porque `EventSource` nativo no permite añadir el encabezado `Authorization`.
+
+```javascript
+const respuesta = await fetch(
+  `/api/v1/maquinas/${encodeURIComponent(codigoInterno)}/lecturas/stream`,
+  { headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" }, signal }
+);
+```
+
+- Si recibe `401`, el cliente debe obtener un token vigente mediante el login antes de volver a suscribirse. Ante `403`, informa que falta `MAQUINA_VER` y detiene los reintentos con esos permisos.
+- Con `200`, lee `respuesta.body` de forma incremental. Decodifica UTF-8 conservando líneas entre fragmentos, separa los eventos por líneas en blanco e ignora comentarios como `:keep-alive`. Procesa `conectado` y `lectura` y aplica `retry: 3000` en el bucle de reconexión ante un fin de flujo o un corte recuperable, siempre con un JWT vigente.
+- El plazo para admitir eventos es el menor entre el timeout SSE, de **5 minutos** por defecto, y la vigencia restante del JWT. Al vencer, el broker libera la plaza sin esperar a que terminen otras escrituras y conserva el `200` previo. Una escritura admitida puede seguir en curso o en tránsito y demorar el cierre de su conexión. Los cierres se procesan fuera del planificador. Si la cola de cierres se satura, el timeout del contenedor termina la respuesta.
+- Tras reconectar, consulta el histórico paginado con el mismo Bearer, desde la última marca temporal guardada antes de la desconexión. El contrato de recuperación usa histórico. El servidor no reenvía los eventos por `Last-Event-ID`.
 
 ```text
 GET /api/v1/maquinas/{codigoInterno}/lecturas?desde=<ultimaRegistradoEn>&orden=ASC
 ```
 
-y deduplicar las lecturas en el cliente usando el par `(deviceId, registradoEn)`.
+Pagina en orden ascendente y deduplica las lecturas del histórico y del flujo usando el par `(deviceId, registradoEn)`, incluida la marca compartida entre ambas consultas.
 
 ### Respuestas de error y autenticación
 
 - `400`: código de motor en blanco o mayor a 50 caracteres (JSON `{"mensaje": "..."}`).
 - `404`: máquina inexistente.
 - `503`: se alcanzó el límite de conexiones simultáneas por motor (`SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES`) o el servicio está apagándose ordenadamente.
-- La apertura y cada reconexión requieren un Bearer válido con `MAQUINA_VER`. Un stream ya abierto conserva su timeout actual. El cierre al vencer el JWT y la integración del cliente quedan para la siguiente etapa de #31, dado que `EventSource` nativo no permite enviar la cabecera `Authorization`.
+- `401` al abrir: Bearer ausente, inválido o vencido. `403`: falta `MAQUINA_VER`. Consulta el [ADR 0011](../../docs/adr/0011-vigencia-jwt-sse.md) para los detalles del cierre y la concurrencia.
 
 ## Administrador semilla
 

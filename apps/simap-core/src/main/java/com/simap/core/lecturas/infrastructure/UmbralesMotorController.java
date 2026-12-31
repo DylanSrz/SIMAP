@@ -21,7 +21,7 @@ import java.util.Set;
 
 /**
  * Endpoints de consulta y configuración de umbrales por motor.
- * Autorización objetivo (pendiente de #33): GET requiere MAQUINA_VER y PUT requiere MAQUINA_GESTIONAR.
+ * GET requiere MAQUINA_VER y PUT requiere MAQUINA_GESTIONAR.
  */
 @RestController
 class UmbralesMotorController {

@@ -9,6 +9,8 @@ import com.simap.core.lecturas.application.RepositorioLecturas;
 import com.simap.core.lecturas.application.RepositorioMaquinasLectura;
 import com.simap.core.lecturas.domain.LecturaSensor;
 import com.simap.core.lecturas.domain.OrigenLectura;
+import com.simap.core.usuarios.application.EmisorTokenAcceso;
+import jakarta.servlet.DispatcherType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,21 +18,28 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.integration.mqtt.support.MqttHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -44,6 +53,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
 class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
+
+    private static final Instant AHORA = Instant.parse("2026-12-27T18:00:00Z");
+    private static final String STREAM = "/api/v1/maquinas/MOT-001/lecturas/stream";
 
     @Autowired
     @Qualifier(MqttLecturasConfiguracion.CANAL_LECTURAS_ENTRADA)
@@ -73,11 +85,21 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
     @Autowired
     private TransactionTemplate transactionTemplate;
 
+    @Autowired
+    private EmisorTokenAcceso emisorToken;
+
+    @MockitoBean(name = "relojJwt")
+    private Clock relojJwt;
+
+    private final AtomicReference<Instant> ahora = new AtomicReference<>(AHORA);
+
     private long areaId;
     private long tipoMotorId;
 
     @BeforeEach
     void prepararBaseDeDatos() {
+        ahora.set(AHORA);
+        when(relojJwt.instant()).thenAnswer(invocacion -> ahora.get());
         brokerSse.completarSuscriptoresDe("MOT-001");
         brokerSse.completarSuscriptoresDe("MOT-002");
 
@@ -96,6 +118,50 @@ class LecturasConsultaYSseIntegracionTest extends SoportePostgresTest {
                 """, Long.class);
         crearMaquina("MOT-001", "Motor bomba principal", "ACTIVA");
         crearMaquina("MOT-002", "Motor compresor auxiliar", "ACTIVA");
+    }
+
+    @Test
+    void rechazaLaAperturaSiElJwtVenceDespuesDeAutenticarse() throws Exception {
+        var token = emisorToken.emitir(1, Set.of("MAQUINA_VER"));
+        when(relojJwt.instant()).thenReturn(AHORA, token.expiraEn());
+
+        mvc.perform(get(STREAM).header(HttpHeaders.AUTHORIZATION, "Bearer " + token.valor())
+                        .param("expiraEn", token.expiraEn().plusSeconds(1000).toString()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("error=\"invalid_token\"")))
+                .andExpect(request().asyncNotStarted());
+
+        assertThat(brokerSse.suscriptoresActivos("MOT-001")).isZero();
+    }
+
+    @Test
+    void conservaLaAutenticacionEnRedispatchYCierraElStreamSinAceptarUnaReconexionVencida() throws Exception {
+        var token = emisorToken.emitir(1, Set.of("MAQUINA_VER"));
+        String bearer = "Bearer " + token.valor();
+        MvcResult flujo = mvc.perform(get(STREAM).header(HttpHeaders.AUTHORIZATION, bearer)
+                        .accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isOk())
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        assertThat(brokerSse.suscriptoresActivos("MOT-001")).isEqualTo(1);
+
+        ahora.set(token.expiraEn());
+        brokerSse.enviarHeartbeat();
+        assertThat(brokerSse.suscriptoresActivos("MOT-001")).isZero();
+
+        flujo.getRequest().removeHeader(HttpHeaders.AUTHORIZATION);
+        mvc.perform(asyncDispatch(flujo))
+                .andExpect(resultado -> assertThat(resultado.getRequest().getDispatcherType())
+                        .isEqualTo(DispatcherType.ASYNC))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(content().string(containsString("event:conectado")));
+
+        mvc.perform(get(STREAM).header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("error=\"invalid_token\"")))
+                .andExpect(request().asyncNotStarted());
+        assertThat(brokerSse.suscriptoresActivos("MOT-001")).isZero();
     }
 
     @AfterEach
