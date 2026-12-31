@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.simap.core.areas.application.AreaNoEncontradaException;
 import com.simap.core.areas.application.AreaPadreNoEncontradaException;
 import com.simap.core.areas.application.CodigoAreaDuplicadoException;
+import com.simap.core.areas.application.EntradaAreaInvalidaException;
 import com.simap.core.areas.application.GestionarAreas;
 import com.simap.core.areas.application.NombreAreaDuplicadoException;
 import com.simap.core.areas.domain.Area;
@@ -12,6 +13,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -36,6 +39,8 @@ import java.util.Set;
  */
 @RequestMapping(value = AreasController.RUTA, produces = MediaType.APPLICATION_JSON_VALUE)
 class AreasController {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AreasController.class);
 
     static final String RUTA = "/api/v1/areas";
     private static final Set<String> CAMPOS_CREACION = Set.of("codigo", "nombre", "descripcion", "areaPadreId");
@@ -105,10 +110,19 @@ class AreasController {
         return AreaRespuesta.desde(areas.desactivar(id));
     }
 
-    @ExceptionHandler({IllegalArgumentException.class, HttpMessageNotReadableException.class,
-            MethodArgumentTypeMismatchException.class})
-    ResponseEntity<ErrorRespuesta> solicitudInvalida() {
-        return ResponseEntity.badRequest().body(new ErrorRespuesta("Los datos de la solicitud de área son inválidos."));
+    @ExceptionHandler({EntradaAreaInvalidaException.class, SolicitudAreaInvalidaException.class})
+    ResponseEntity<ErrorRespuesta> entradaInvalida(IllegalArgumentException excepcion) {
+        return error(HttpStatus.BAD_REQUEST, excepcion.getMessage());
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ErrorRespuesta> cuerpoIlegible() {
+        return error(HttpStatus.BAD_REQUEST, "Se requiere un cuerpo JSON válido.");
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ErrorRespuesta> identificadorInvalido() {
+        return error(HttpStatus.BAD_REQUEST, "El identificador del área debe ser un número entero positivo.");
     }
 
     @ExceptionHandler(AreaNoEncontradaException.class)
@@ -138,8 +152,10 @@ class AreasController {
                 "No se puede desactivar el área. Cantidad de motores activos: " + cantidad, cantidad));
     }
 
+    // Al habilitar la API, las excepciones de seguridad deben llegar a Spring Security.
     @ExceptionHandler(RuntimeException.class)
-    ResponseEntity<ErrorRespuesta> errorInterno() {
+    ResponseEntity<ErrorRespuesta> errorInterno(RuntimeException excepcion) {
+        LOG.error("Error inesperado al gestionar áreas", excepcion);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "No se pudo completar la operación de áreas.");
     }
 
@@ -149,12 +165,12 @@ class AreasController {
 
     private static void validarCampos(JsonNode cuerpo, Set<String> permitidos) {
         if (cuerpo == null || !cuerpo.isObject()) {
-            throw new IllegalArgumentException("Se requiere un objeto JSON");
+            throw new SolicitudAreaInvalidaException("Se requiere un objeto JSON");
         }
         var campos = cuerpo.fieldNames();
         while (campos.hasNext()) {
             if (!permitidos.contains(campos.next())) {
-                throw new IllegalArgumentException("La solicitud contiene un campo desconocido");
+                throw new SolicitudAreaInvalidaException("La solicitud contiene un campo desconocido");
             }
         }
     }
@@ -165,7 +181,7 @@ class AreasController {
             return null;
         }
         if (!valor.isTextual()) {
-            throw new IllegalArgumentException("El campo " + campo + " debe ser texto");
+            throw new SolicitudAreaInvalidaException("El campo " + campo + " debe ser texto");
         }
         return valor.textValue();
     }
@@ -176,9 +192,16 @@ class AreasController {
             return null;
         }
         if (!valor.isIntegralNumber() || !valor.canConvertToLong()) {
-            throw new IllegalArgumentException("El identificador del área padre debe ser un número entero");
+            throw new SolicitudAreaInvalidaException("El identificador del área padre debe ser un número entero");
         }
         return valor.longValue();
+    }
+
+    private static final class SolicitudAreaInvalidaException extends IllegalArgumentException {
+
+        private SolicitudAreaInvalidaException(String mensaje) {
+            super(mensaje);
+        }
     }
 
     record CrearAreaSolicitud(

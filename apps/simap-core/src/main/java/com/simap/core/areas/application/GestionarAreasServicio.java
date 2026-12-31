@@ -21,7 +21,12 @@ public final class GestionarAreasServicio implements GestionarAreas {
 
     @Override
     public Area crear(String codigo, String nombre, String descripcion, Long areaPadreId) {
-        Area nueva = Area.crear(codigo, nombre, descripcion, areaPadreId);
+        Area nueva;
+        try {
+            nueva = Area.crear(codigo, nombre, descripcion, areaPadreId);
+        } catch (IllegalArgumentException error) {
+            throw new EntradaAreaInvalidaException(error);
+        }
         if (repositorio.existePorNombre(nueva.nombre())) {
             throw new NombreAreaDuplicadoException(nueva.nombre());
         }
@@ -37,7 +42,7 @@ public final class GestionarAreasServicio implements GestionarAreas {
     @Override
     public Area consultar(long areaId) {
         if (areaId <= 0) {
-            throw new IllegalArgumentException("El identificador del área debe ser positivo");
+            throw new EntradaAreaInvalidaException("El identificador del área debe ser positivo");
         }
         return repositorio.buscarPorId(areaId).orElseThrow(() -> new AreaNoEncontradaException(areaId));
     }
@@ -54,7 +59,11 @@ public final class GestionarAreasServicio implements GestionarAreas {
         Area existente = consultar(areaId);
         // Se valida el cambio en una copia para conservar el área consultada si se rechaza el nombre.
         Area renombrada = copiar(existente);
-        renombrada.renombrar(nuevoNombre);
+        try {
+            renombrada.renombrar(nuevoNombre);
+        } catch (IllegalArgumentException error) {
+            throw new EntradaAreaInvalidaException(error);
+        }
         if (repositorio.existePorNombreExcluyendoArea(renombrada.nombre(), areaId)) {
             throw new NombreAreaDuplicadoException(renombrada.nombre());
         }

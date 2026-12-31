@@ -3,13 +3,19 @@ package com.simap.core.areas.infrastructure;
 import com.simap.core.areas.application.AreaNoEncontradaException;
 import com.simap.core.areas.application.AreaPadreNoEncontradaException;
 import com.simap.core.areas.application.CodigoAreaDuplicadoException;
+import com.simap.core.areas.application.ConsultarMotoresActivosDeArea;
 import com.simap.core.areas.application.GestionarAreas;
+import com.simap.core.areas.application.GestionarAreasServicio;
 import com.simap.core.areas.application.NombreAreaDuplicadoException;
+import com.simap.core.areas.application.RepositorioAreas;
 import com.simap.core.areas.domain.Area;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.TestComponent;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
@@ -19,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -31,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@ExtendWith(OutputCaptureExtension.class)
 class AreasControllerTest {
 
     private static final String RUTA = "/api/v1/areas";
@@ -140,14 +148,37 @@ class AreasControllerTest {
 
     @Test
     void traduceLaValidacionDeAplicacionYLosIdentificadoresNoNumericos() throws Exception {
-        when(areas.consultar(0L)).thenThrow(new IllegalArgumentException("Identificador no positivo"));
-        when(areas.crear("BOD-01", " ", null, null)).thenThrow(new IllegalArgumentException("Nombre obligatorio"));
+        var servicio = new GestionarAreasServicio(mock(RepositorioAreas.class), mock(ConsultarMotoresActivosDeArea.class));
+        var mvcConServicio = MockMvcBuilders.standaloneSetup(new ControladorDePrueba(servicio)).build();
 
-        mvc.perform(get(RUTA + "/texto")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.mensaje").isString());
-        mvc.perform(get(RUTA + "/0")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.mensaje").isString());
-        mvc.perform(post(RUTA).contentType(MediaType.APPLICATION_JSON).content("""
+        mvcConServicio.perform(get(RUTA + "/texto"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje").value("El identificador del área debe ser un número entero positivo."));
+        mvcConServicio.perform(get(RUTA + "/0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje").value("El identificador del área debe ser positivo"));
+        mvcConServicio.perform(post(RUTA).contentType(MediaType.APPLICATION_JSON).content("""
                         {"codigo":"BOD-01","nombre":" "}
-                        """)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.mensaje").isString());
+                        """)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje").value("Se requiere el nombre del área"));
+    }
+
+    @Test
+    void explicaLosErroresDelCuerpoSinRepetirDatosDeEntrada() throws Exception {
+        mvc.perform(post(RUTA).contentType(MediaType.APPLICATION_JSON).content("{"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje").value("Se requiere un cuerpo JSON válido."));
+        mvc.perform(post(RUTA).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"codigo":1,"nombre":"Bodega"}
+                        """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje").value("El campo codigo debe ser texto"));
+        mvc.perform(patch(RUTA + "/42").contentType(MediaType.APPLICATION_JSON).content("""
+                        {"nombre":"Bodega","campoPrivado":false}
+                        """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje").value("La solicitud contiene un campo desconocido"));
+        verifyNoInteractions(areas);
     }
 
     @Test
@@ -213,7 +244,7 @@ class AreasControllerTest {
     }
 
     @Test
-    void devuelveUnErrorGenericoSiOcurreUnaFallaJdbcDesconocida() throws Exception {
+    void registraUnaFallaJdbcYDevuelveUnErrorGenerico(CapturedOutput salida) throws Exception {
         when(areas.consultar(42L)).thenThrow(new DataIntegrityViolationException(
                 "SELECT id FROM area", new IllegalStateException("Detalle privado del controlador JDBC")));
 
@@ -222,6 +253,23 @@ class AreasControllerTest {
                 .andExpect(content().json("""
                         {"mensaje":"No se pudo completar la operación de áreas."}
                         """, JsonCompareMode.STRICT));
+        assertThat(salida.getAll()).contains("ERROR", "Error inesperado al gestionar áreas",
+                "DataIntegrityViolationException", "Detalle privado del controlador JDBC");
+    }
+
+    @Test
+    void trataUnaReconstruccionInvalidaComoErrorInterno(CapturedOutput salida) throws Exception {
+        when(areas.consultar(42L)).thenAnswer(invocacion ->
+                Area.reconstruir(42L, "BOD-01", "Bodega", null, 42L, true));
+
+        mvc.perform(get(RUTA + "/42"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().json("""
+                        {"mensaje":"No se pudo completar la operación de áreas."}
+                        """, JsonCompareMode.STRICT));
+
+        assertThat(salida.getAll()).contains("Error inesperado al gestionar áreas",
+                "IllegalArgumentException", "Un área no puede ser su propia área padre");
     }
 
     @TestComponent
