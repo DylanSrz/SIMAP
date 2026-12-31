@@ -21,7 +21,7 @@ import java.util.Set;
 
 /**
  * Endpoints de consulta y configuración de umbrales por motor.
- * Autorización objetivo (pendiente de #33): GET requiere MAQUINA_VER y PUT requiere MAQUINA_GESTIONAR.
+ * GET requiere MAQUINA_VER y PUT requiere MAQUINA_GESTIONAR.
  */
 @RestController
 class UmbralesMotorController {
@@ -46,6 +46,8 @@ class UmbralesMotorController {
     @Operation(summary = "Consulta los umbrales de temperatura y humedad configurados para un motor")
     @ApiResponse(responseCode = "200", description = "Umbrales actuales del motor", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "Código interno de máquina inválido")
+    @ApiResponse(responseCode = "401", description = "Bearer ausente, inválido o vencido")
+    @ApiResponse(responseCode = "403", description = "Falta el permiso MAQUINA_VER")
     @ApiResponse(responseCode = "404", description = "Código interno de máquina desconocido", content = @Content)
     ResponseEntity<?> consultar(@PathVariable String codigoInterno) {
         try {
@@ -69,6 +71,8 @@ class UmbralesMotorController {
             content = @Content(schema = @Schema(implementation = ConfigurarUmbralesSolicitud.class)))
     @ApiResponse(responseCode = "200", description = "Umbrales actualizados correctamente", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "Cuerpo vacío, campos desconocidos o valores de umbrales inválidos")
+    @ApiResponse(responseCode = "401", description = "Bearer ausente, inválido o vencido")
+    @ApiResponse(responseCode = "403", description = "Falta el permiso MAQUINA_GESTIONAR")
     @ApiResponse(responseCode = "404", description = "Código interno de máquina desconocido", content = @Content)
     ResponseEntity<?> configurar(
             @PathVariable String codigoInterno,

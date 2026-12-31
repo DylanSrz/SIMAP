@@ -133,7 +133,7 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
         assertThat(fila.get("ultima_conexion_en")).isNotNull();
         assertThat((String) fila.get("extra_json")).contains("DHT22");
 
-        mvc.perform(get("/api/v1/lecturas/recientes"))
+        mvc.perform(get("/api/v1/lecturas/recientes").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].deviceId").value("esp32-mot-001"))
                 .andExpect(jsonPath("$[0].codigoMotor").value("MOT-001"))
@@ -239,7 +239,7 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
 
     @Test
     void configuraUmbralesDelMotorYMarcaLecturasFueraDeRangoConPrecisionConsistenteEnPostgres() throws Exception {
-        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -254,7 +254,7 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
                 .andExpect(jsonPath("$.temperaturaCriticaC").value(85.0))
                 .andExpect(jsonPath("$.humedadMaximaPct").value(75.0));
 
-        mvc.perform(get("/api/v1/maquinas/MOT-001/umbrales"))
+        mvc.perform(get("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.temperaturaAlertaC").value(70.0))
                 .andExpect(jsonPath("$.temperaturaCriticaC").value(85.0))
@@ -306,7 +306,7 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
         assertThat(resultados.get(1).get("fuera_de_rango")).isEqualTo(true);
         assertThat(resultados.get(2).get("fuera_de_rango")).isEqualTo(true);
 
-        mvc.perform(get("/api/v1/lecturas/recientes"))
+        mvc.perform(get("/api/v1/lecturas/recientes").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].fueraDeRango").value(true))
                 .andExpect(jsonPath("$[1].fueraDeRango").value(true))
@@ -315,7 +315,7 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
 
     @Test
     void protegeUmbralesContraCuerpoVacioCamposDesconocidosYPermiteBorradoExplicitoConNull() throws Exception {
-        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -327,14 +327,14 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
                 .andExpect(status().isOk());
 
         // {} vacío -> 400 y conserva los umbrales
-        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
 
         // Typo en nombre de campo -> 400 y conserva los umbrales
-        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"temperaturaAlerta": 65.00}
@@ -343,7 +343,7 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
                 .andExpect(jsonPath("$.mensaje").value("Campo de umbral no reconocido: temperaturaAlerta"));
 
         // Actualización parcial conserva los campos omitidos
-        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"humedadMaximaPct": 80.00}
@@ -354,7 +354,7 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
                 .andExpect(jsonPath("$.humedadMaximaPct").value(80.0));
 
         // Borrado explícito con null elimina solo el umbral indicado
-        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"temperaturaAlertaC": null}
@@ -367,7 +367,7 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
 
     @Test
     void validaErroresDeUmbralesEscalaCodigoEnBlancoYMaquinaInexistenteEnApiRest() throws Exception {
-        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -379,7 +379,7 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
 
-        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -390,7 +390,7 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
 
-        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-001/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -402,11 +402,11 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
 
-        mvc.perform(get("/api/v1/maquinas/{codigo}/umbrales", " "))
+        mvc.perform(get("/api/v1/maquinas/{codigo}/umbrales", " ").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
 
-        mvc.perform(put("/api/v1/maquinas/{codigo}/umbrales", " ")
+        mvc.perform(put("/api/v1/maquinas/{codigo}/umbrales", " ").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"humedadMaximaPct": 75.00}
@@ -414,10 +414,10 @@ class LecturasMqttIntegracionTest extends SoportePostgresTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensaje").exists());
 
-        mvc.perform(get("/api/v1/maquinas/MOT-404/umbrales"))
+        mvc.perform(get("/api/v1/maquinas/MOT-404/umbrales").with(tokenConPermisos("MAQUINA_VER")))
                 .andExpect(status().isNotFound());
 
-        mvc.perform(put("/api/v1/maquinas/MOT-404/umbrales")
+        mvc.perform(put("/api/v1/maquinas/MOT-404/umbrales").with(tokenConPermisos("MAQUINA_GESTIONAR"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {

@@ -31,14 +31,34 @@ class AreasRestDeshabilitadaTest extends SoportePostgresTest {
         assertThat(contexto.getBeansOfType(GestionarAreas.class)).hasSize(1);
         assertThat(contexto.getBeansOfType(AreasController.class)).isEmpty();
 
-        mvc.perform(get("/api/v1/areas")).andExpect(status().isNotFound());
-        mvc.perform(get("/api/v1/areas/42")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/areas")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/areas/42")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/areas").contentType(MediaType.APPLICATION_JSON).content("""
                         {"codigo":"BOD-01","nombre":"Bodega"}
-                        """)).andExpect(status().isNotFound());
+                        """)).andExpect(status().isUnauthorized());
         mvc.perform(patch("/api/v1/areas/42").contentType(MediaType.APPLICATION_JSON).content("""
                         {"nombre":"Bodega"}
-                        """)).andExpect(status().isNotFound());
-        mvc.perform(patch("/api/v1/areas/42/desactivar")).andExpect(status().isNotFound());
+                        """)).andExpect(status().isUnauthorized());
+        mvc.perform(patch("/api/v1/areas/42/desactivar")).andExpect(status().isUnauthorized());
+
+        mvc.perform(get("/api/v1/areas")
+                .with(tokenConPermisos("AREA_GESTIONAR")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/areas/42")
+                .with(tokenConPermisos("AREA_GESTIONAR")))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/areas")
+                .with(tokenConPermisos("AREA_GESTIONAR"))
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"codigo":"BOD-01","nombre":"Bodega"}
+                        """)).andExpect(status().isForbidden());
+        mvc.perform(patch("/api/v1/areas/42")
+                .with(tokenConPermisos("AREA_GESTIONAR"))
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"nombre":"Bodega"}
+                        """)).andExpect(status().isForbidden());
+        mvc.perform(patch("/api/v1/areas/42/desactivar")
+                .with(tokenConPermisos("AREA_GESTIONAR")))
+                .andExpect(status().isForbidden());
     }
 }
