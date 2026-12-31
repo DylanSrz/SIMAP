@@ -35,6 +35,10 @@ public record LecturaSensor(
                     "El identificador del dispositivo (deviceId) no puede superar "
                             + LONGITUD_MAX_DEVICE_ID + " caracteres");
         }
+        if (contieneCaracteresDeControl(deviceId)) {
+            throw new IllegalArgumentException(
+                    "El identificador del dispositivo (deviceId) no puede contener saltos de línea ni caracteres de control");
+        }
         if (codigoMotor == null || codigoMotor.isBlank()) {
             throw new IllegalArgumentException("Se requiere el código del motor (codigoMotor)");
         }
@@ -42,6 +46,10 @@ public record LecturaSensor(
             throw new IllegalArgumentException(
                     "El código del motor (codigoMotor) no puede superar "
                             + LONGITUD_MAX_CODIGO_MOTOR + " caracteres");
+        }
+        if (contieneCaracteresDeControl(codigoMotor)) {
+            throw new IllegalArgumentException(
+                    "El código del motor (codigoMotor) no puede contener saltos de línea ni caracteres de control");
         }
         if (temperaturaC == null && humedadRelativaPct == null) {
             throw new IllegalArgumentException("La lectura debe incluir al menos temperatura o humedad");
@@ -88,5 +96,14 @@ public record LecturaSensor(
 
     private static BigDecimal normalizarEscala(BigDecimal valor) {
         return valor == null ? null : valor.setScale(ESCALA_DECIMALES, RoundingMode.HALF_UP);
+    }
+
+    private static boolean contieneCaracteresDeControl(String valor) {
+        for (int i = 0; i < valor.length(); i++) {
+            if (Character.isISOControl(valor.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 }

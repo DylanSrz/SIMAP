@@ -39,6 +39,7 @@ class ProcesarLecturaMqttServicioTest {
     private MaquinasEnPrueba maquinas;
     private DispositivosEnPrueba dispositivos;
     private LecturasEnPrueba lecturas;
+    private List<LecturaRegistrada> publicadasEnVivo;
     private ProcesarLecturaMqtt servicio;
 
     @BeforeEach
@@ -46,7 +47,8 @@ class ProcesarLecturaMqttServicioTest {
         maquinas = new MaquinasEnPrueba();
         dispositivos = new DispositivosEnPrueba();
         lecturas = new LecturasEnPrueba();
-        servicio = new ProcesarLecturaMqttServicio(maquinas, dispositivos, lecturas);
+        publicadasEnVivo = new ArrayList<>();
+        servicio = new ProcesarLecturaMqttServicio(maquinas, dispositivos, lecturas, publicadasEnVivo::add);
     }
 
     @Test
@@ -62,6 +64,8 @@ class ProcesarLecturaMqttServicioTest {
         assertFalse(lecturas.guardadas.getFirst().fueraDeRango());
         assertEquals(1L, lecturas.guardadas.getFirst().maquinaId());
         assertEquals(1, dispositivos.actualizacionesActividad);
+        assertEquals(1, publicadasEnVivo.size());
+        assertEquals(lecturas.guardadas.getFirst(), publicadasEnVivo.getFirst());
     }
 
     @Test
@@ -166,6 +170,7 @@ class ProcesarLecturaMqttServicioTest {
         assertEquals(ProcesarLecturaMqtt.Estado.ACEPTADA, primero.estado());
         assertEquals(ProcesarLecturaMqtt.Estado.DUPLICADA, segundo.estado());
         assertEquals(1, lecturas.guardadas.size());
+        assertEquals(1, publicadasEnVivo.size());
     }
 
     @Test
@@ -193,13 +198,42 @@ class ProcesarLecturaMqttServicioTest {
     }
 
     @Test
+    void noPublicaEnVivoSiFallaRegistroDeActividad() {
+        maquinas.registrar(new MaquinaMonitoreada(1L, "MOT-001", EstadoMaquina.ACTIVA, UmbralesMotor.SIN_UMBRALES));
+        var dispositivosConFallo = new RepositorioDispositivosIot() {
+            @Override
+            public Optional<DispositivoIot> buscarPorIdentificador(String identificadorDispositivo) {
+                return dispositivos.buscarPorIdentificador(identificadorDispositivo);
+            }
+
+            @Override
+            public DispositivoIot registrarSiNoExiste(long maquinaId, String identificadorDispositivo, Instant conectadoEn) {
+                return dispositivos.registrarSiNoExiste(maquinaId, identificadorDispositivo, conectadoEn);
+            }
+
+            @Override
+            public void registrarActividad(long dispositivoId, Instant conectadoEn) {
+                throw new IllegalStateException("Fallo simulado de actividad");
+            }
+        };
+        var servicioConFallo = new ProcesarLecturaMqttServicio(
+                maquinas, dispositivosConFallo, lecturas, publicadasEnVivo::add);
+
+        assertThrows(IllegalStateException.class,
+                () -> servicioConFallo.procesar("MOT-001", lectura("esp32-mot-001", "MOT-001", "28.5", "61.0", T1)));
+        assertTrue(publicadasEnVivo.isEmpty());
+    }
+
+    @Test
     void rechazaDependenciasOLecturaNula() {
         assertThrows(IllegalArgumentException.class,
-                () -> new ProcesarLecturaMqttServicio(null, dispositivos, lecturas));
+                () -> new ProcesarLecturaMqttServicio(null, dispositivos, lecturas, publicadasEnVivo::add));
         assertThrows(IllegalArgumentException.class,
-                () -> new ProcesarLecturaMqttServicio(maquinas, null, lecturas));
+                () -> new ProcesarLecturaMqttServicio(maquinas, null, lecturas, publicadasEnVivo::add));
         assertThrows(IllegalArgumentException.class,
-                () -> new ProcesarLecturaMqttServicio(maquinas, dispositivos, null));
+                () -> new ProcesarLecturaMqttServicio(maquinas, dispositivos, null, publicadasEnVivo::add));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ProcesarLecturaMqttServicio(maquinas, dispositivos, lecturas, null));
         assertThrows(IllegalArgumentException.class,
                 () -> servicio.procesar("MOT-001", null));
     }
