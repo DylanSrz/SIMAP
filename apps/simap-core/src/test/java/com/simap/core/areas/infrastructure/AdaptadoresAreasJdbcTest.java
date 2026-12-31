@@ -218,6 +218,40 @@ class AdaptadoresAreasJdbcTest extends SoportePostgresTest {
         assertThat(motores.contarPorArea(patio.id())).isEqualTo(1L);
     }
 
+    @Test
+    void cuentaMotoresDeTodosLosNivelesAunqueUnaSubareaEsteInactiva() {
+        long planta = crearArea("PL-01", "Planta").id();
+        long bodega = areas.guardarNueva(Area.crear("BOD-01", "Bodega", null, planta)).id();
+        long sala = areas.guardarNueva(Area.crear("SAL-01", "Sala", null, bodega)).id();
+        long patio = crearArea("PAT-01", "Patio").id();
+        areas.marcarInactiva(bodega);
+
+        insertarMotor(planta, "MOT-01", "ACTIVA");
+        insertarMotor(bodega, "MOT-02", "EN_MANTENIMIENTO");
+        insertarMotor(sala, "MOT-03", "ACTIVA");
+        insertarMotor(sala, "MOT-04", "PENDIENTE_ACTIVACION");
+        insertarMotor(bodega, "MOT-05", "FUERA_DE_SERVICIO");
+        insertarMotor(patio, "MOT-06", "ACTIVA");
+
+        assertThat(motores.contarPorArea(planta)).isEqualTo(3);
+        assertThat(motores.contarPorArea(bodega)).isEqualTo(2);
+        assertThat(motores.contarPorArea(sala)).isEqualTo(1);
+    }
+
+    @Test
+    void terminaYCuentaCadaMotorUnaVezSiLaJerarquiaTieneUnCicloPrevio() {
+        long planta = crearArea("PL-01", "Planta").id();
+        long bodega = areas.guardarNueva(Area.crear("BOD-01", "Bodega", null, planta)).id();
+        jdbc.update("UPDATE area SET area_padre_id = ? WHERE id = ?", bodega, planta);
+        insertarMotor(planta, "MOT-01", "ACTIVA");
+        insertarMotor(bodega, "MOT-02", "EN_MANTENIMIENTO");
+
+        new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource())).executeWithoutResult(estado -> {
+            jdbc.execute("SET LOCAL statement_timeout = '5s'");
+            assertThat(motores.contarPorArea(planta)).isEqualTo(2);
+        });
+    }
+
     private Area crearArea(String codigo, String nombre) {
         return areas.guardarNueva(Area.crear(codigo, nombre, null, null));
     }

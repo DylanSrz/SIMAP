@@ -123,19 +123,21 @@ Las cinco rutas permanecen deshabilitadas en todos los perfiles. Spring no regis
 
 | Ruta | Datos de entrada | Respuesta satisfactoria | Errores del controlador |
 | --- | --- | --- | --- |
-| `POST /api/v1/areas` | JSON con `codigo` y `nombre` obligatorios. `descripcion` y `areaPadreId` se pueden omitir o enviar como `null`. | 201 con el área creada y la cabecera `Location` de la nueva área | 400 datos inválidos, 404 área padre inexistente, 409 nombre o código duplicado |
+| `POST /api/v1/areas` | JSON con `codigo` y `nombre` obligatorios. `descripcion` y `areaPadreId` se pueden omitir o enviar como `null`. | 201 con el área creada y la cabecera `Location` de la nueva área | 400 datos inválidos, 404 área padre inexistente, 409 nombre o código duplicado, o área padre inactiva |
 | `GET /api/v1/areas` | Sin parámetros | 200 con las áreas activas e inactivas en orden ascendente por ID | — |
 | `GET /api/v1/areas/{id}` | ID entero positivo | 200 con el área consultada | 400 ID inválido, 404 área inexistente |
 | `PATCH /api/v1/areas/{id}` | ID entero positivo y JSON con solo `nombre` | 200 con el área renombrada | 400 ID o datos inválidos, 404 área inexistente, 409 nombre duplicado |
-| `PATCH /api/v1/areas/{id}/desactivar` | ID entero positivo, sin cuerpo | 200 con el área inactiva | 400 ID inválido, 404 área inexistente, 409 si tiene motores activos |
+| `PATCH /api/v1/areas/{id}/desactivar` | ID entero positivo, sin cuerpo | 200 con el área inactiva | 400 ID inválido, 404 área inexistente, 409 si el área o sus descendientes tienen motores activos |
 
 Cada área se representa con `id`, `codigo`, `nombre`, `descripcion`, `areaPadreId` y `activo`. Los errores del controlador incluyen `mensaje`. Si existen motores activos, el 409 agrega `cantidadMotoresActivos` como número. Ante un fallo interno, el controlador devuelve un 500 genérico sin detalles de persistencia.
 
 ### Coordinación con el inventario de motores (HU #35)
 
-La desactivación bloquea la fila del área con `SELECT ... FOR UPDATE` antes del recuento y mantiene el bloqueo hasta finalizar la transacción. El recuento considera provisionalmente activos los motores en `ACTIVA` y `EN_MANTENIMIENTO`. Excluye `PENDIENTE_ACTIVACION` y `FUERA_DE_SERVICIO`.
+La desactivación cuenta los motores del área y de todos sus descendientes. Considera activos los estados `ACTIVA` y `EN_MANTENIMIENTO` y excluye `PENDIENTE_ACTIVACION` y `FUERA_DE_SERVICIO`. Si el total es cero, solo cambia el estado del área solicitada. Una subárea puede seguir activa bajo un ancestro inactivo. Para crear una subárea se exige que su padre inmediato esté activo. El administrador sigue proporcionando el código obligatorio y único. Los nombres siguen reservados aunque el área esté inactiva.
 
-La garantía frente a operaciones concurrentes depende de que las escrituras de motores que puedan aumentar el recuento adopten el mismo protocolo. Deben bloquear las áreas involucradas por ID ascendente, verificar que el área de destino esté activa después de adquirir los bloqueos y mantenerlos hasta finalizar la transacción. La integración de este protocolo y la confirmación de los estados quedan pendientes en la HU #35. Las HU #31, #33, #34 y #35 están asignadas a `JPCanas-dev`.
+La desactivación bloquea el área y sus ancestros. La creación de una subárea bloquea el padre y sus ancestros antes de consultar su estado. Ambas operaciones adquieren los bloqueos por ID ascendente y los mantienen hasta finalizar la transacción.
+
+Para que el recuento se mantenga válido, las operaciones de motores que puedan aumentar el total deberán bloquear, en una sola secuencia por ID ascendente, las áreas afectadas y todos sus ancestros. Una vez adquiridos los bloqueos, deberán comprobar que el destino y todos sus ancestros estén activos antes de incorporar un motor activo, y mantener los bloqueos hasta finalizar la transacción. La integración de este protocolo y la confirmación de los estados quedan pendientes en la HU #35. Las HU #31, #33, #34 y #35 están asignadas a `JPCanas-dev`.
 
 ## Administrador semilla
 

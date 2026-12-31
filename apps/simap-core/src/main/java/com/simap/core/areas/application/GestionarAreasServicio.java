@@ -33,8 +33,8 @@ public final class GestionarAreasServicio implements GestionarAreas {
         if (repositorio.existePorCodigo(nueva.codigo())) {
             throw new CodigoAreaDuplicadoException(nueva.codigo());
         }
-        if (nueva.areaPadreId() != null && repositorio.buscarPorId(nueva.areaPadreId()).isEmpty()) {
-            throw new AreaPadreNoEncontradaException(nueva.areaPadreId());
+        if (nueva.areaPadreId() != null) {
+            validarPadreActivo(nueva.areaPadreId());
         }
         return repositorio.guardarNueva(nueva);
     }
@@ -80,6 +80,14 @@ public final class GestionarAreasServicio implements GestionarAreas {
             return existente;
         }
         return repositorio.marcarInactiva(areaId).orElseThrow(() -> new AreaNoEncontradaException(areaId));
+    }
+
+    private void validarPadreActivo(long padreId) {
+        Area padre = repositorio.buscarPorId(padreId)
+                .orElseThrow(() -> new AreaPadreNoEncontradaException(padreId));
+        if (!padre.activa()) {
+            throw new AreaPadreInactivaException();
+        }
     }
 
     private static Area copiar(Area area) {

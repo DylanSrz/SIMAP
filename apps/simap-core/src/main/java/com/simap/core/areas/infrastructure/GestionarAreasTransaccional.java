@@ -1,6 +1,7 @@
 package com.simap.core.areas.infrastructure;
 
 import com.simap.core.areas.application.AreaNoEncontradaException;
+import com.simap.core.areas.application.AreaPadreNoEncontradaException;
 import com.simap.core.areas.application.GestionarAreas;
 import com.simap.core.areas.domain.Area;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,7 +32,12 @@ final class GestionarAreasTransaccional implements GestionarAreas {
 
     @Override
     public Area crear(String codigo, String nombre, String descripcion, Long areaPadreId) {
-        return escribir(() -> servicio.crear(codigo, nombre, descripcion, areaPadreId));
+        return escribir(() -> {
+            if (areaPadreId != null && areaPadreId > 0 && !bloquearAreaYAncestros(areaPadreId)) {
+                throw new AreaPadreNoEncontradaException(areaPadreId);
+            }
+            return servicio.crear(codigo, nombre, descripcion, areaPadreId);
+        });
     }
 
     @Override
@@ -52,26 +58,29 @@ final class GestionarAreasTransaccional implements GestionarAreas {
     @Override
     public Area desactivar(long areaId) {
         return escribir(() -> {
-            if (areaId <= 0) {
-                // La aplicación conserva la validación y el mensaje del identificador.
-                servicio.consultar(areaId);
+            if (areaId > 0 && !bloquearAreaYAncestros(areaId)) {
+                throw new AreaNoEncontradaException(areaId);
             }
-            bloquearArea(areaId);
             return servicio.desactivar(areaId);
         });
     }
 
     /**
-     * Protocolo propuesto para la HU #35.
-     * Evita incorporar motores activos en áreas que se están desactivando.
-     * Las operaciones de motores deben bloquear las áreas por ID ascendente,
-     * verificar que el destino esté activo y mantener los bloqueos hasta
-     * finalizar la transacción.
+     * Bloquea desde el área indicada hasta sus ancestros, en orden ascendente por ID.
+     * La jerarquía permanece fija porque el módulo no permite trasladar áreas.
      */
-    private void bloquearArea(long areaId) {
-        if (jdbc.queryForList("SELECT id FROM area WHERE id = ? FOR UPDATE", Long.class, areaId).isEmpty()) {
-            throw new AreaNoEncontradaException(areaId);
-        }
+    private boolean bloquearAreaYAncestros(long areaId) {
+        return !jdbc.queryForList("""
+                WITH RECURSIVE rama(id, area_padre_id) AS (
+                    SELECT id, area_padre_id FROM area WHERE id = ?
+                    UNION
+                    SELECT padre.id, padre.area_padre_id
+                    FROM area padre JOIN rama hija ON padre.id = hija.area_padre_id
+                )
+                SELECT a.id FROM area a JOIN rama r ON a.id = r.id
+                ORDER BY a.id
+                FOR UPDATE OF a
+                """, Long.class, areaId).isEmpty();
     }
 
     private <T> T escribir(Supplier<T> operacion) {

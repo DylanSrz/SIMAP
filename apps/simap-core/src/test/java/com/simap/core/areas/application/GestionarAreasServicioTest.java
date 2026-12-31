@@ -61,8 +61,8 @@ class GestionarAreasServicioTest {
     }
 
     @Test
-    void permiteCrearUnAreaConUnPadreExistenteAunqueEsteInactivo() {
-        Area padre = Area.reconstruir(8L, "PL-01", "Planta", null, null, false);
+    void permiteCrearUnAreaConUnPadreActivo() {
+        Area padre = Area.reconstruir(8L, "PL-01", "Planta", null, null, true);
         Area guardada = Area.reconstruir(42L, "BOD-01", "Bodega", "Acceso por el patio", 8L, true);
         when(repositorio.buscarPorId(8L)).thenReturn(Optional.of(padre));
         when(repositorio.guardarNueva(any(Area.class))).thenReturn(guardada);
@@ -76,6 +76,16 @@ class GestionarAreasServicioTest {
         assertEquals(8L, nueva.getValue().areaPadreId());
         assertEquals("Acceso por el patio", nueva.getValue().descripcion());
         assertSame(guardada, resultado);
+    }
+
+    @Test
+    void rechazaLaCreacionSiElPadreEstaInactivo() {
+        var padre = Area.reconstruir(8L, "PL-01", "Planta", null, null, false);
+        when(repositorio.buscarPorId(8L)).thenReturn(Optional.of(padre));
+
+        assertThrows(AreaPadreInactivaException.class, () -> servicio.crear("BOD-01", "Bodega", null, 8L));
+
+        verify(repositorio, never()).guardarNueva(any());
     }
 
     @Test

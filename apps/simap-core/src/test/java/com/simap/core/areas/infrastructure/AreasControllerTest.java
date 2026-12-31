@@ -1,6 +1,7 @@
 package com.simap.core.areas.infrastructure;
 
 import com.simap.core.areas.application.AreaNoEncontradaException;
+import com.simap.core.areas.application.AreaPadreInactivaException;
 import com.simap.core.areas.application.AreaPadreNoEncontradaException;
 import com.simap.core.areas.application.CodigoAreaDuplicadoException;
 import com.simap.core.areas.application.ConsultarMotoresActivosDeArea;
@@ -199,6 +200,17 @@ class AreasControllerTest {
                         """))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.mensaje").value("No se encontró el área padre."));
+    }
+
+    @Test
+    void crearBajoUnPadreInactivoDevuelveConflicto() throws Exception {
+        when(areas.crear("BOD-01", "Bodega", null, 8L)).thenThrow(new AreaPadreInactivaException());
+
+        mvc.perform(post(RUTA).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"codigo":"BOD-01","nombre":"Bodega","areaPadreId":8}
+                        """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.mensaje").value("No se puede crear una subárea bajo un área padre inactiva."));
     }
 
     @Test

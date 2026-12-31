@@ -2,7 +2,12 @@ package com.simap.core.areas.infrastructure;
 
 import com.simap.core.SoportePostgresTest;
 import com.simap.core.areas.application.AreaNoEncontradaException;
+import com.simap.core.areas.application.AreaPadreInactivaException;
+import com.simap.core.areas.application.AreaPadreNoEncontradaException;
+import com.simap.core.areas.application.CodigoAreaDuplicadoException;
 import com.simap.core.areas.application.GestionarAreas;
+import com.simap.core.areas.application.NombreAreaDuplicadoException;
+import com.simap.core.areas.domain.Area;
 import com.simap.core.areas.domain.AreaConMotoresActivosException;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
@@ -125,35 +130,82 @@ class GestionarAreasTransaccionalTest extends SoportePostgresTest {
     }
 
     @Test
-    void laDesactivacionCuentaElMotorConfirmadoDuranteLaEspera() throws Exception {
-        long areaId = crearBodega();
+    void crearPrimeroUnaSubareaNoImpideDesactivarDespuesSuAncestro() throws Exception {
+        long raiz = crearBodega();
+        long padre = areas.crear("SAL-01", "Sala", null, raiz).id();
 
         comprobarContienda(
-                () -> assertThat(registrarMotorSiElAreaEstaActiva(areaId)).isTrue(),
-                () -> assertThatThrownBy(() -> areas.desactivar(areaId))
+                () -> areas.crear("ZON-01", "Zona", null, padre),
+                () -> assertThat(areas.desactivar(raiz).activa()).isFalse(),
+                false);
+
+        assertThat(areas.listar()).extracting(Area::activa).containsExactly(false, true, true);
+        assertThat(areas.crear("ZON-02", "Otra zona", null, padre).activa()).isTrue();
+    }
+
+    @Test
+    void crearEsperaLaDesactivacionDelPadreYRechazaLaSubarea() throws Exception {
+        long padre = crearBodega();
+
+        comprobarContienda(
+                () -> assertThat(areas.desactivar(padre).activa()).isFalse(),
+                () -> assertThatThrownBy(() -> areas.crear("SAL-01", "Sala", null, padre))
+                        .isInstanceOf(AreaPadreInactivaException.class),
+                false);
+
+        assertThat(areas.listar()).extracting(Area::id).containsExactly(padre);
+    }
+
+    @Test
+    void conservaElErrorDePadreInexistente() {
+        assertThatThrownBy(() -> areas.crear("SAL-01", "Sala", null, 42L))
+                .isInstanceOf(AreaPadreNoEncontradaException.class);
+    }
+
+    @Test
+    void conservaLaReservaDeNombreYCodigoAlDesactivar() {
+        areas.desactivar(crearBodega());
+
+        assertThatThrownBy(() -> areas.crear("OTRA", "BODEGA", null, null))
+                .isInstanceOf(NombreAreaDuplicadoException.class);
+        assertThatThrownBy(() -> areas.crear("BOD-01", "Otra bodega", null, null))
+                .isInstanceOf(CodigoAreaDuplicadoException.class);
+    }
+
+    @Test
+    void laDesactivacionCuentaElMotorDescendienteConfirmadoDuranteLaEspera() throws Exception {
+        long raiz = crearBodega();
+        long hija = areas.crear("SAL-01", "Sala", null, raiz).id();
+
+        comprobarContienda(
+                () -> assertThat(registrarMotorSiLaRamaEstaActiva(hija)).isTrue(),
+                () -> assertThatThrownBy(() -> areas.desactivar(raiz))
                         .isInstanceOfSatisfying(AreaConMotoresActivosException.class,
                                 error -> assertThat(error.cantidadMotoresActivos()).isEqualTo(1L)),
                 false);
 
-        assertThat(areas.consultar(areaId).activa()).isTrue();
-        assertThat(contarMotores(areaId)).isEqualTo(1L);
+        assertThat(areas.consultar(raiz).activa()).isTrue();
+        assertThat(contarMotores(hija)).isEqualTo(1L);
         // La excepción libera el bloqueo y permite desactivar tras retirar el motor del recuento.
-        jdbc.update("UPDATE maquina SET estado = 'FUERA_DE_SERVICIO' WHERE area_id = ?", areaId);
-        assertThat(areas.desactivar(areaId).activa()).isFalse();
+        jdbc.update("UPDATE maquina SET estado = 'FUERA_DE_SERVICIO' WHERE area_id = ?", hija);
+        assertThat(areas.desactivar(raiz).activa()).isFalse();
+        assertThat(areas.consultar(hija).activa()).isTrue();
     }
 
     @Test
-    void elRegistroQueEsperaCompruebaQueElAreaQuedoInactiva() throws Exception {
-        long areaId = crearBodega();
+    void elRegistroQueEsperaRechazaElMotorSiUnAncestroQuedoInactivo() throws Exception {
+        long raiz = crearBodega();
+        long hija = areas.crear("SAL-01", "Sala", null, raiz).id();
 
         comprobarContienda(
-                () -> assertThat(areas.desactivar(areaId).activa()).isFalse(),
+                () -> assertThat(areas.desactivar(raiz).activa()).isFalse(),
                 () -> transaccion.executeWithoutResult(estado ->
-                        assertThat(registrarMotorSiElAreaEstaActiva(areaId)).isFalse()),
+                        assertThat(registrarMotorSiLaRamaEstaActiva(hija)).isFalse()),
                 false);
 
-        assertThat(areas.consultar(areaId).activa()).isFalse();
-        assertThat(contarMotores(areaId)).isZero();
+        assertThat(areas.consultar(raiz).activa()).isFalse();
+        assertThat(areas.consultar(hija).activa()).isTrue();
+        assertThat(contarMotores(hija)).isZero();
     }
 
     @Test
@@ -163,7 +215,7 @@ class GestionarAreasTransaccionalTest extends SoportePostgresTest {
         comprobarContienda(
                 () -> assertThat(areas.desactivar(areaId).activa()).isFalse(),
                 () -> transaccion.executeWithoutResult(estado ->
-                        assertThat(registrarMotorSiElAreaEstaActiva(areaId)).isTrue()),
+                        assertThat(registrarMotorSiLaRamaEstaActiva(areaId)).isTrue()),
                 true);
 
         assertThat(areas.consultar(areaId).activa()).isTrue();
@@ -200,9 +252,18 @@ class GestionarAreasTransaccionalTest extends SoportePostgresTest {
         return areas.crear("BOD-01", "Bodega", null, null).id();
     }
 
-    private boolean registrarMotorSiElAreaEstaActiva(long areaId) {
-        boolean activa = jdbc.queryForObject("SELECT activo FROM area WHERE id = ? FOR UPDATE", Boolean.class, areaId);
-        if (!activa) {
+    private boolean registrarMotorSiLaRamaEstaActiva(long areaId) {
+        // Simula el bloqueo y la validación que deberá adoptar la HU de motores.
+        var areasBloqueadas = jdbc.queryForList("""
+                WITH RECURSIVE rama(id, area_padre_id) AS (
+                    SELECT id, area_padre_id FROM area WHERE id = ?
+                    UNION
+                    SELECT p.id, p.area_padre_id FROM area p JOIN rama r ON p.id = r.area_padre_id
+                )
+                SELECT a.id FROM area a JOIN rama r ON a.id = r.id
+                ORDER BY a.id FOR UPDATE OF a
+                """, Long.class, areaId);
+        if (areasBloqueadas.stream().anyMatch(id -> !areas.consultar(id).activa())) {
             return false;
         }
         int insertadas = jdbc.update("""

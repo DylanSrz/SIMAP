@@ -2,6 +2,7 @@ package com.simap.core.areas.infrastructure;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.simap.core.areas.application.AreaNoEncontradaException;
+import com.simap.core.areas.application.AreaPadreInactivaException;
 import com.simap.core.areas.application.AreaPadreNoEncontradaException;
 import com.simap.core.areas.application.CodigoAreaDuplicadoException;
 import com.simap.core.areas.application.EntradaAreaInvalidaException;
@@ -59,7 +60,7 @@ class AreasController {
     @ApiResponse(responseCode = "201", description = "Área creada", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "Solicitud inválida")
     @ApiResponse(responseCode = "404", description = "Área padre inexistente")
-    @ApiResponse(responseCode = "409", description = "Nombre o código duplicado")
+    @ApiResponse(responseCode = "409", description = "Nombre o código duplicado, o área padre inactiva")
     ResponseEntity<AreaRespuesta> crear(@RequestBody JsonNode cuerpo) {
         validarCampos(cuerpo, CAMPOS_CREACION);
         var solicitud = new CrearAreaSolicitud(texto(cuerpo, "codigo", true), texto(cuerpo, "nombre", true),
@@ -104,7 +105,7 @@ class AreasController {
     @ApiResponse(responseCode = "200", description = "Área inactiva", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "Identificador inválido")
     @ApiResponse(responseCode = "404", description = "Área inexistente")
-    @ApiResponse(responseCode = "409", description = "El área tiene motores activos",
+    @ApiResponse(responseCode = "409", description = "El área o sus descendientes tienen motores activos",
             content = @Content(schema = @Schema(implementation = MotoresActivosRespuesta.class)))
     AreaRespuesta desactivar(@PathVariable long id) {
         return AreaRespuesta.desde(areas.desactivar(id));
@@ -133,6 +134,11 @@ class AreasController {
     @ExceptionHandler(AreaPadreNoEncontradaException.class)
     ResponseEntity<ErrorRespuesta> padreInexistente() {
         return error(HttpStatus.NOT_FOUND, "No se encontró el área padre.");
+    }
+
+    @ExceptionHandler(AreaPadreInactivaException.class)
+    ResponseEntity<ErrorRespuesta> padreInactivo(AreaPadreInactivaException excepcion) {
+        return error(HttpStatus.CONFLICT, excepcion.getMessage());
     }
 
     @ExceptionHandler(NombreAreaDuplicadoException.class)

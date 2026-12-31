@@ -15,12 +15,17 @@ class ConsultarMotoresActivosDeAreaJdbc implements ConsultarMotoresActivosDeArea
 
     @Override
     public long contarPorArea(long areaId) {
-        // La clasificación de estados debe confirmarse con la HU de registro de motores.
+        // UNION visita cada identificador una sola vez, incluso si hay un ciclo previo.
         return jdbc.queryForObject("""
+                WITH RECURSIVE subarbol(id) AS (
+                    SELECT id FROM area WHERE id = ?
+                    UNION
+                    SELECT hija.id
+                    FROM area hija JOIN subarbol padre ON hija.area_padre_id = padre.id
+                )
                 SELECT COUNT(*)
-                FROM maquina
-                WHERE area_id = ?
-                  AND estado IN ('ACTIVA', 'EN_MANTENIMIENTO')
+                FROM maquina m JOIN subarbol a ON a.id = m.area_id
+                WHERE m.estado IN ('ACTIVA', 'EN_MANTENIMIENTO')
                 """, Long.class, areaId);
     }
 }
