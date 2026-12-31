@@ -54,7 +54,9 @@ Las migraciones viven en `src/main/resources/db/migration/` y se ejecutan autom�
 - **`V1__esquema_inicial.sql`:** habilita `pgcrypto` (extensión *trusted* en PostgreSQL 16, compatible con Docker Compose y Amazon RDS sin `SUPERUSER`), crea las 37 tablas del esquema `public` con llaves foráneas, restricciones e índices, y crea el esquema separado `auditoria` con `auditoria.registro_auditoria` protegida como **solo inserciones** (trigger `BEFORE UPDATE OR DELETE OR TRUNCATE` y `REVOKE ... FROM PUBLIC`).
 - **`V2__catalogos_y_roles.sql`:** siembra el rol fijo `ADMINISTRADOR`, las 3 plantillas editables (`SUPERVISOR_MANTENIMIENTO`, `TECNICO_MANTENIMIENTO`, `OPERADOR`), el catálogo fijo de 14 permisos, `rol_permiso`, `tipo_maquina = MOTOR_ELECTRICO`, catálogos del motor y parámetros iniciales del sistema (el usuario administrador semilla se crea al iniciar `simap-core`, no en la migración SQL).
 
-Las mismas migraciones corren sin cambios en **Docker Compose** (`infra/docker-compose.yml`) y en **Amazon RDS PostgreSQL** (basta con configurar `SIMAP_DB_URL` con `?sslmode=require` y las credenciales correspondientes).
+- **`V3__unicidad_nombre_area.sql`:** normaliza nombres y códigos de áreas según el [modelo de datos](../../docs/datos/modelo-datos.md#area) y garantiza la unicidad global del nombre, incluidas las áreas inactivas. Si detecta valores vacíos o colisiones tras normalizar, cancela la migración sin aplicar cambios.
+
+PostgreSQL debe ofrecer la colación ICU raíz `pg_catalog."und-x-icu"` para aplicar V3. En Docker Compose (`infra/docker-compose.yml`) se usa PostgreSQL 16. Antes de aplicar la migración en Amazon RDS, comprueba que la instancia tenga disponible esa colación y configura `SIMAP_DB_URL` con `?sslmode=require` y las credenciales correspondientes.
 
 En PowerShell puedes probar el JAR generado por `verify` en el puerto 8081.
 
@@ -114,6 +116,26 @@ y deduplicar las lecturas en el cliente usando el par `(deviceId, registradoEn)`
 - `404`: máquina inexistente.
 - `503`: se alcanzó el límite de conexiones simultáneas por motor (`SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES`) o el servicio está apagándose ordenadamente.
 - **Autenticación (`#31` / `#33`):** el permiso objetivo de todos los `GET` de lecturas es `MAQUINA_VER`. Dado que el API nativo `EventSource` del navegador no permite enviar la cabecera `Authorization: Bearer`, en `#33` deberá acordarse con frontend el mecanismo de autenticación del stream (por ejemplo, cookie `HttpOnly`, ticket efímero de suscripción o cliente `fetch` streaming en Angular).
+
+## Gestión de áreas (HU #34)
+
+Las cinco rutas permanecen deshabilitadas en todos los perfiles. Spring no registra el controlador y las solicitudes devuelven 404. Su habilitación depende de integrar la autenticación de la HU #31 y la autorización por permiso de la HU #33 para exigir `AREA_GESTIONAR`.
+
+| Ruta | Datos de entrada | Respuesta satisfactoria | Errores del controlador |
+| --- | --- | --- | --- |
+| `POST /api/v1/areas` | JSON con `codigo` y `nombre` obligatorios. `descripcion` y `areaPadreId` se pueden omitir o enviar como `null`. | 201 con el área creada y la cabecera `Location` de la nueva área | 400 datos inválidos, 404 área padre inexistente, 409 nombre o código duplicado |
+| `GET /api/v1/areas` | Sin parámetros | 200 con las áreas activas e inactivas en orden ascendente por ID | — |
+| `GET /api/v1/areas/{id}` | ID entero positivo | 200 con el área consultada | 400 ID inválido, 404 área inexistente |
+| `PATCH /api/v1/areas/{id}` | ID entero positivo y JSON con solo `nombre` | 200 con el área renombrada | 400 ID o datos inválidos, 404 área inexistente, 409 nombre duplicado |
+| `PATCH /api/v1/areas/{id}/desactivar` | ID entero positivo, sin cuerpo | 200 con el área inactiva | 400 ID inválido, 404 área inexistente, 409 si tiene motores activos |
+
+Cada área se representa con `id`, `codigo`, `nombre`, `descripcion`, `areaPadreId` y `activo`. Los errores del controlador incluyen `mensaje`. Si existen motores activos, el 409 agrega `cantidadMotoresActivos` como número. Ante un fallo interno, el controlador devuelve un 500 genérico sin detalles de persistencia.
+
+### Coordinación con el inventario de motores (HU #35)
+
+La desactivación bloquea la fila del área con `SELECT ... FOR UPDATE` antes del recuento y mantiene el bloqueo hasta finalizar la transacción. El recuento considera provisionalmente activos los motores en `ACTIVA` y `EN_MANTENIMIENTO`. Excluye `PENDIENTE_ACTIVACION` y `FUERA_DE_SERVICIO`.
+
+La garantía frente a operaciones concurrentes depende de que las escrituras de motores que puedan aumentar el recuento adopten el mismo protocolo. Deben bloquear las áreas involucradas por ID ascendente, verificar que el área de destino esté activa después de adquirir los bloqueos y mantenerlos hasta finalizar la transacción. La integración de este protocolo y la confirmación de los estados quedan pendientes en la HU #35. Las HU #31, #33, #34 y #35 están asignadas a `JPCanas-dev`.
 
 ## Administrador semilla
 
