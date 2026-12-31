@@ -10,11 +10,13 @@ public class ProcesarLecturaMqttServicio implements ProcesarLecturaMqtt {
     private final RepositorioMaquinasLectura repositorioMaquinas;
     private final RepositorioDispositivosIot repositorioDispositivos;
     private final RepositorioLecturas repositorioLecturas;
+    private final PublicadorLecturasEnVivo publicadorLecturas;
 
     public ProcesarLecturaMqttServicio(
             RepositorioMaquinasLectura repositorioMaquinas,
             RepositorioDispositivosIot repositorioDispositivos,
-            RepositorioLecturas repositorioLecturas) {
+            RepositorioLecturas repositorioLecturas,
+            PublicadorLecturasEnVivo publicadorLecturas) {
         if (repositorioMaquinas == null) {
             throw new IllegalArgumentException("Se requiere el repositorio de máquinas");
         }
@@ -24,9 +26,13 @@ public class ProcesarLecturaMqttServicio implements ProcesarLecturaMqtt {
         if (repositorioLecturas == null) {
             throw new IllegalArgumentException("Se requiere el repositorio de lecturas");
         }
+        if (publicadorLecturas == null) {
+            throw new IllegalArgumentException("Se requiere el publicador de lecturas en vivo");
+        }
         this.repositorioMaquinas = repositorioMaquinas;
         this.repositorioDispositivos = repositorioDispositivos;
         this.repositorioLecturas = repositorioLecturas;
+        this.publicadorLecturas = publicadorLecturas;
     }
 
     @Override
@@ -83,6 +89,7 @@ public class ProcesarLecturaMqttServicio implements ProcesarLecturaMqtt {
         }
 
         repositorioDispositivos.registrarActividad(dispositivo.id(), lectura.recibidoEn());
+        publicadorLecturas.publicar(lecturaRegistrada);
 
         String detalle = fueraDeRango
                 ? "Lectura registrada fuera de rango según umbrales de " + maquina.codigoInterno()

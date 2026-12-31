@@ -4,7 +4,7 @@ Backend de SIMAP con Java 21 y Spring Boot 3.5.16. Un único proyecto Maven cont
 
 ## Ejecutar desde la raíz del repositorio
 
-Instala un **JDK 21** y apunta `JAVA_HOME` a su directorio. La primera ejecución necesita acceso a Maven Central. El Wrapper 3.3.4 descarga Maven 3.9.16 y comprueba el SHA-256 de la distribución. Para ejecutar las pruebas de integración (`verify`) se requiere **Docker** activo (Testcontainers levanta `postgres:16-alpine`), y para arrancar el servicio localmente debes tener PostgreSQL en marcha (por ejemplo con `infra/docker-compose.yml`) y las variables de entorno configuradas.
+Instala un **JDK 21** y apunta `JAVA_HOME` a su directorio. La primera ejecución necesita acceso a Maven Central. El Wrapper 3.3.4 descarga Maven 3.9.16 y comprueba el SHA-256 de la distribución. Para ejecutar las pruebas de integración (`verify`) se requiere **Docker** activo (Testcontainers levanta `postgres:16-alpine`). Antes de arrancar el servicio localmente, prepara PostgreSQL y las [variables de entorno](#perfiles-y-entorno), incluido el [secreto JWT](#configurar-el-secreto-jwt).
 
 En PowerShell ejecuta estos comandos.
 
@@ -35,14 +35,33 @@ Comprueba que la salida de `-v` indique Java 21. El ejecutable `java` del PATH p
 | `SIMAP_DB_URL` | *(obligatoria)* | URL JDBC de PostgreSQL. En Docker Compose desde el host: `jdbc:postgresql://localhost:5432/simap`; en RDS: `jdbc:postgresql://<endpoint>:5432/simap?sslmode=require`. |
 | `SIMAP_DB_USERNAME` | *(obligatoria)* | Usuario de PostgreSQL. |
 | `SIMAP_DB_PASSWORD` | *(obligatoria)* | Contraseña de PostgreSQL (sin valor de respaldo en YAML). |
+| `SIMAP_JWT_SECRET` | *(obligatoria)* | Secreto de firma HS256 de al menos 32 bytes aleatorios, codificados en Base64. |
+| `SIMAP_JWT_TTL` | `15m` | Vigencia de los JWT en segundos enteros, de `1m` a `15m` inclusive. |
 | `SIMAP_MQTT_ENABLED` | `false` | Activa la suscripción MQTT con Spring Integration (`true` al conectar con Mosquitto). |
 | `SIMAP_MQTT_BROKER_URL` | `tcp://localhost:1883` | URL del broker Eclipse Mosquitto. |
 | `SIMAP_MQTT_CLIENT_ID` | `simap-core-mqtt` | Identificador del cliente MQTT (sesión persistente para QoS 1). |
 | `SIMAP_MQTT_TOPIC_LECTURAS` | `simap/maquinas/+/lecturas` | Tópico de suscripción de lecturas de sensores. |
 | `SIMAP_MQTT_QOS` | `1` | Nivel QoS de la suscripción MQTT. |
 | `SIMAP_MQTT_USERNAME` / `SIMAP_MQTT_PASSWORD` | *(vacío)* | Credenciales opcionales para brokers con autenticación (AWS). |
+| `SIMAP_LECTURAS_SSE_TIMEOUT_MS` | `300000` | Timeout SSE en milisegundos. Se limita a la vigencia restante del JWT. Con `0` solo aplica el vencimiento del JWT. |
+| `SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES` | `50` | Máximo de suscriptores SSE simultáneos por motor (`503` si se supera). |
+| `SIMAP_LECTURAS_SSE_HEARTBEAT_MS` | `25000` | Intervalo (ms) del comentario `keep-alive` para mantener viva la conexión SSE tras proxies/ALB (`0` desactivado). |
 
 `application.yml` contiene los valores comunes. Usa [`.env.example`](.env.example) como referencia para configurar las variables del proceso. Si creas un `.env` local, mantenlo ignorado por Git y exporta su contenido al proceso antes de arrancar. Spring Boot lee las variables del entorno. Cuando una integración requiera secretos, referencia la variable en YAML con `${NOMBRE_VARIABLE}` sin valor de respaldo.
+
+## Configurar el secreto JWT
+
+Para un arranque local desde Git Bash, genera un secreto y expórtalo en la misma terminal que iniciará el proceso.
+
+```bash
+export SIMAP_JWT_SECRET="$(openssl rand -base64 32)"
+```
+
+Para conservar los tokens entre reinicios locales, guarda la clave en un almacén de secretos o en un `.env` ignorado por Git. El Compose versionado prepara PostgreSQL y otros servicios de apoyo. Suministra `SIMAP_JWT_SECRET` directamente al proceso que arranca `simap-core`. Una clave ausente o inválida impide arrancar en cualquier perfil. Las pruebas locales y el CI usan sus propias claves efímeras.
+
+En cada destino de despliegue, confirma que el mecanismo de secretos entrega una clave distinta por ambiente y la misma clave a las réplicas del ambiente. Publica el login y las rutas Bearer detrás de HTTPS. Cambiar la clave invalida los tokens que usaban la anterior.
+
+El valor inicial del JWT es de 15 minutos por defecto. Su duración definitiva y una posible renovación están pendientes de acuerdo. Consulta el [ADR 0010 sobre emisión y validación de JWT](../../docs/adr/0010-jwt-simap-core.md).
 
 ## Base de datos y migraciones Flyway
 
@@ -71,12 +90,96 @@ SPRING_PROFILES_ACTIVE=prod SERVER_PORT=8081 "$JAVA_HOME/bin/java" -jar target/s
 | --- | --- | --- |
 | [Salud](http://localhost:8080/actuator/health) | 200 con `{"status":"UP"}` si está sano | Igual |
 | `GET / PUT /api/v1/maquinas/{codigoInterno}/umbrales` | 200 (o 400/404) para consultar o configurar umbrales de temperatura y humedad del motor | Igual |
+| `GET /api/v1/maquinas/{codigoInterno}/lecturas` | 200 (o 400/404) serie histórica paginada por rango (`desde`, `hasta`, `pagina`, `tamano`, `orden`) | Igual |
+| `GET /api/v1/maquinas/{codigoInterno}/lecturas/actual` | 200 (o 400/404) última lectura registrada y umbrales actuales del motor | Igual |
+| `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` | 200 `text/event-stream` (o 400/404/503) flujo SSE en tiempo real (`conectado` y `lectura`) | Igual |
 | [Swagger UI](http://localhost:8080/swagger-ui) | 302 a `/swagger-ui/index.html`, luego 200 | 404 |
 | [OpenAPI](http://localhost:8080/v3/api-docs) | 200 con el contrato generado | 404 |
 | [Consulta de ejemplo](http://localhost:8080/api/v1/referencia/maquinas/MOT-01/requisito-manual) | 200 o 404 según el código | 404 |
 | [Lecturas MQTT recientes (demo)](http://localhost:8080/api/v1/lecturas/recientes) | 200 con las últimas lecturas persistidas en `lectura_sensor` | 404 |
 
 Los enlaces usan el puerto predeterminado. Actuator solo publica `health` y en `prod` omite los detalles internos. Swagger, OpenAPI y el ejemplo se habilitan con `dev` y quedan desactivados si también se activa `prod`. En desarrollo, springdoc sirve los recursos de la interfaz bajo `/swagger-ui/**`.
+
+## Login y autorización HTTP
+
+Envía `POST /api/auth/login` con `Content-Type: application/json` y un objeto de hasta 4096 bytes con `correo` y `contrasena` como cadenas. El límite se aplica al leer el cuerpo, con independencia de `Content-Length`. Se normaliza el correo y se verifica la contraseña tal como se recibió. La respuesta `200` contiene `token`, `tipoToken` con valor `Bearer` y `expiraEn` como instante ISO-8601. El login incluye `Cache-Control: no-store`.
+
+| Resultado del login | Respuesta |
+| --- | --- |
+| JSON malformado o campos ausentes o de tipo incorrecto | `400` con un campo `mensaje` |
+| Credenciales rechazadas | `401` con `{"mensaje":"Correo o contraseña incorrectos"}` |
+| Cuerpo superior a 4096 bytes | `413` con `{"mensaje":"El cuerpo de la solicitud supera el tamaño permitido"}` |
+| Tipo de contenido distinto de JSON | `415` |
+| Fallo operativo | `500` con `{"mensaje":"No se pudo iniciar sesión"}` |
+
+Para las rutas protegidas, envía `Authorization: Bearer <token>`. En Swagger UI de desarrollo puedes proporcionar el token mediante **Authorize**.
+
+| Método y ruta | Política transitoria |
+| --- | --- |
+| `POST /api/auth/login`, `GET /actuator/health` | Públicos |
+| `GET /swagger-ui`, `/swagger-ui/**`, `/v3/api-docs`, `/v3/api-docs/**`, `/v3/api-docs.yaml` | Públicos en `dev & !prod`, 404 fuera de ese perfil |
+| `GET /api/v1/maquinas/{codigoInterno}/lecturas`, `/lecturas/actual`, `/lecturas/stream`, `/umbrales` | `MAQUINA_VER` |
+| `PUT /api/v1/maquinas/{codigoInterno}/umbrales` | `MAQUINA_GESTIONAR` |
+| `GET /api/v1/referencia/maquinas/{codigo}/requisito-manual`, `GET /api/v1/lecturas/recientes` | `MAQUINA_VER` en `dev & !prod`, 404 fuera de ese perfil |
+| Otras solicitudes | Denegadas por defecto |
+
+Las rutas protegidas devuelven `400` para errores clasificados por Spring Security como `invalid_request`, `401` si falta el Bearer o si se clasifica como `invalid_token`, incluido un token vencido, y `403` si el token válido carece del permiso. Estas respuestas llevan `WWW-Authenticate: Bearer`. Los fallos operativos del login o de la validación Bearer responden `500` con un mensaje genérico y se registran como eventos sanitizados. Consulta el [ADR 0011](../../docs/adr/0011-login-y-autorizacion-http.md).
+
+### Incorporar una ruta protegida antes de la HU #33
+
+En `SeguridadHttpConfiguracion`, agrega una regla con el método y la ruta exactos antes de `anyRequest().denyAll()`. Usa `hasAuthority("CODIGO_DEL_PERMISO")` con un código del catálogo, como en `GET /api/v1/maquinas/{codigoInterno}/umbrales` con `MAQUINA_VER`. Conserva `denyAll()` como regla final y verifica `401` sin Bearer, `403` sin el permiso y acceso con el código requerido.
+
+### Límites operativos del login
+
+La configuración de CORS se trata en el [issue #111](https://github.com/DylanSrz/SIMAP/issues/111) y la limitación de intentos en el [issue #112](https://github.com/DylanSrz/SIMAP/issues/112).
+
+- La consulta normaliza en Java con `Locale.ROOT` y lee ID y correo por lotes. Puede recorrer toda la tabla de usuarios por intento. El tamaño de lote acota el trabajo en memoria del cliente JDBC por lectura, mientras que el coste total crece con el número de cuentas. El diseño prioriza reconocer la misma equivalencia de Unicode que el administrador semilla, aun cuando `LOWER` de PostgreSQL difiera.
+- Antes de habilitar el login sobre datos preexistentes, revisa con la HU #32 las colisiones mediante la misma normalización Java, incluyendo cuentas inactivas. Usa un inventario autorizado de solo lectura y reporta conteos sin divulgar correos. El login rechaza cuentas ambiguas. Testcontainers demostró que esas colisiones son posibles, y la existencia de casos reales queda por comprobar. La HU #31 conserva el recorrido actual. Se propone incorporar la búsqueda indexada en #32 después de sanear las colisiones y garantizar la unicidad canónica en la base y en las escrituras.
+- El límite de 4096 bytes acota el cuerpo por solicitud. La comparación ficticia BCrypt de coste 12 evita omitir el trabajo BCrypt en los rechazos sin hash utilizable, aunque el coste del hash almacenado y la consulta pueden producir diferencias de tiempo. La aplicación carece de limitación de intentos. Para exponer el login a Internet, confirma los controles de abuso y la capacidad del entorno.
+- Los JWT autocontenidos conservan los permisos emitidos hasta `exp`. Cambios de permisos o desactivaciones posteriores surten efecto en el siguiente login, mientras que el token vigente puede seguir autorizando solicitudes. Consulta el [ADR 0010](../../docs/adr/0010-jwt-simap-core.md).
+
+## Consumo del stream de lecturas en tiempo real (SSE)
+
+El endpoint `GET /api/v1/maquinas/{codigoInterno}/lecturas/stream` expone un flujo **Server-Sent Events (`text/event-stream`)** con cabeceras `Cache-Control: no-cache` y `X-Accel-Buffering: no`. Al apagarse el servicio, `BrokerLecturasSse` inicia el cierre de streams antes de que el servidor web espere a las solicitudes activas.
+
+### Eventos emitidos
+
+| Evento | Cuándo se envía | Campos del payload JSON (`data`) |
+| --- | --- | --- |
+| `conectado` | Inmediatamente al abrir o reabrir el stream (incluye `retry: 3000`) | `codigoInterno`, `estadoMaquina`, `umbrales` (`temperaturaAlertaC`, `temperaturaCriticaC`, `humedadMaximaPct`) y `lectura` (última lectura registrada o `null`) |
+| `lectura` | Cada vez que se confirma en PostgreSQL (`afterCommit`) una lectura MQTT nueva del motor (incluye `id: <deviceId>:<epochMs>`) | `deviceId`, `codigoMotor`, `temperaturaC`, `humedadRelativaPct`, `registradoEn`, `recibidoEn`, `origen`, `fueraDeRango`, `extra` |
+| `:keep-alive` | Comentario SSE cada 25 s (`SIMAP_LECTURAS_SSE_HEARTBEAT_MS`) | Sin payload; mantiene viva la conexión tras proxies/ALB |
+
+### Consumo con Bearer y recuperación de huecos
+
+La apertura requiere `MAQUINA_VER` y un Bearer vigente. Usa `fetch` en modo streaming porque `EventSource` nativo no permite añadir el encabezado `Authorization`.
+
+Queda pendiente la validación del contrato con frontend.
+
+```javascript
+const respuesta = await fetch(
+  `/api/v1/maquinas/${encodeURIComponent(codigoInterno)}/lecturas/stream`,
+  { headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" }, signal }
+);
+```
+
+- Si recibe `401`, el cliente debe obtener un token vigente mediante el login antes de volver a suscribirse. Ante `403`, informa que falta `MAQUINA_VER` y detiene los reintentos con esos permisos.
+- Con `200`, lee `respuesta.body` de forma incremental. Decodifica UTF-8 conservando líneas entre fragmentos, separa los eventos por líneas en blanco e ignora comentarios como `:keep-alive`. Procesa `conectado` y `lectura` y aplica `retry: 3000` en el bucle de reconexión ante un fin de flujo o un corte recuperable, siempre con un JWT vigente.
+- El timeout del emisor es el menor entre el timeout SSE, de **5 minutos** por defecto, y la vigencia restante del JWT. Antes de cada envío se comprueba `exp`. Al vencer, el broker libera la plaza sin esperar otras escrituras y conserva el `200` previo. Una escritura admitida puede seguir en curso o en tránsito y demorar el cierre de su conexión. Si la cola de cierres se satura, el timeout del contenedor termina la respuesta. El límite por motor cuenta suscripciones registradas y una conexión retirada puede seguir pendiente de cierre.
+- Tras reconectar, consulta el histórico paginado con el mismo Bearer, desde la última marca temporal guardada antes de la desconexión. El contrato de recuperación usa histórico. El servidor no reenvía los eventos por `Last-Event-ID`.
+
+```text
+GET /api/v1/maquinas/{codigoInterno}/lecturas?desde=<ultimaRegistradoEn>&orden=ASC
+```
+
+Pagina en orden ascendente y deduplica las lecturas del histórico y del flujo usando el par `(deviceId, registradoEn)`, incluida la marca compartida entre ambas consultas.
+
+### Respuestas de error y autenticación
+
+- `400`: código de motor en blanco o mayor a 50 caracteres (JSON `{"mensaje": "..."}`).
+- `404`: máquina inexistente.
+- `503`: se alcanzó el límite de conexiones simultáneas por motor (`SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES`) o el servicio está apagándose ordenadamente.
+- `401` al abrir: Bearer ausente, inválido o vencido. `403`: falta `MAQUINA_VER`. Consulta el [ADR 0012](../../docs/adr/0012-vigencia-jwt-sse.md) para los detalles del cierre y la concurrencia.
 
 ## Administrador semilla
 

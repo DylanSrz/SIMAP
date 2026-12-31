@@ -33,6 +33,15 @@ management:
         include: health
 
 simap:
+  autenticacion:
+    jwt:
+      secreto: ${SIMAP_JWT_SECRET}
+      vigencia: ${SIMAP_JWT_TTL:15m}
+  lecturas:
+    sse:
+      timeout-ms: ${SIMAP_LECTURAS_SSE_TIMEOUT_MS:300000}
+      max-suscriptores-por-motor: ${SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES:50}
+      heartbeat-ms: ${SIMAP_LECTURAS_SSE_HEARTBEAT_MS:25000}
   mqtt:
     habilitado: ${SIMAP_MQTT_ENABLED:false}
     broker-url: ${SIMAP_MQTT_BROKER_URL:tcp://localhost:1883}
