@@ -22,8 +22,8 @@ export class SesionStore {
     this.sesion.set(null);
   }
 
-  /** Verdadero si el usuario tiene al menos uno de los permisos. */
+  /** Verdadero si tiene al menos uno de los permisos, o si no se exige ninguno. */
   tieneAlguno(permisos: readonly Permiso[]): boolean {
-    return permisos.some((permiso) => this.permisos().has(permiso));
+    return permisos.length === 0 || permisos.some((permiso) => this.permisos().has(permiso));
   }
 }

@@ -7,7 +7,7 @@ type RutaSeccion = (typeof SECCIONES)[number]['ruta'];
 
 /**
  * Pantallas ya construidas. Una sección que no esté aquí muestra "en construcción".
- * Ejemplo: `motores: () => import('./features/motores/motores.routes').then((m) => m.rutas)`
+ * Ejemplo: `maquinas: () => import('./features/maquinas/maquinas.routes').then((m) => m.rutas)`
  */
 const PANTALLAS: Partial<Record<RutaSeccion, Route['loadChildren']>> = {};
 
@@ -20,7 +20,6 @@ const rutasSecciones: Routes = SECCIONES.map(({ ruta, etiqueta, permisos }) => {
     ...(loadChildren
       ? { loadChildren }
       : {
-          data: { seccion: etiqueta },
           loadComponent: () =>
             import('./features/inicio/en-construccion').then((m) => m.EnConstruccion),
         }),

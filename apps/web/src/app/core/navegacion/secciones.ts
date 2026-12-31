@@ -4,38 +4,98 @@ import { NombreIcono } from '../../shared/ui/icono';
 export interface Seccion {
   readonly ruta: string;
   readonly etiqueta: string;
+  readonly grupo: string;
   readonly icono: NombreIcono;
-  /** Basta con tener uno. Lo usan el menú y el guard de la ruta. */
+  /** Basta con tener uno. Vacío: la ve cualquiera con sesión. Lo usan el menú y el guard. */
   readonly permisos: readonly Permiso[];
 }
 
-/**
- * Secciones de la aplicación, en el orden del menú. La primera que el usuario
- * puede ver es su página de inicio.
- */
+const ORDENES = ['ORDEN_CREAR', 'ORDEN_EJECUTAR', 'ORDEN_APROBAR'] as const;
+
+/** Secciones de la aplicación, en el orden y los grupos del menú de Figma. */
 export const SECCIONES = [
-  { ruta: 'dashboard', etiqueta: 'Dashboard', icono: 'tablero', permisos: ['DASHBOARD_VER'] },
   {
-    ruta: 'ordenes',
-    etiqueta: 'Órdenes',
-    icono: 'orden',
-    permisos: ['ORDEN_CREAR', 'ORDEN_EJECUTAR', 'ORDEN_APROBAR'],
+    ruta: 'asistente',
+    etiqueta: 'Asistente IA',
+    grupo: 'Inteligencia artificial',
+    icono: 'robot',
+    permisos: ['ASISTENTE_USAR'],
+  },
+  {
+    ruta: 'panel',
+    etiqueta: 'Panel principal',
+    grupo: 'General',
+    icono: 'tablero',
+    permisos: ['DASHBOARD_VER'],
+  },
+  {
+    ruta: 'maquinas',
+    etiqueta: 'Máquinas',
+    grupo: 'Operaciones',
+    icono: 'maquina',
+    permisos: ['MAQUINA_VER'],
+  },
+  {
+    ruta: 'mantenimientos',
+    etiqueta: 'Mantenimientos',
+    grupo: 'Operaciones',
+    icono: 'llave',
+    permisos: ORDENES,
   },
   {
     ruta: 'reportes',
-    etiqueta: 'Reportes de anomalías',
+    etiqueta: 'Reportes e incidentes',
+    grupo: 'Operaciones',
     icono: 'alerta',
     permisos: ['ANOMALIA_REPORTAR', 'ANOMALIA_REVISAR'],
   },
-  { ruta: 'motores', etiqueta: 'Motores', icono: 'motor', permisos: ['MAQUINA_VER'] },
-  { ruta: 'areas', etiqueta: 'Áreas', icono: 'area', permisos: ['AREA_GESTIONAR'] },
   {
-    ruta: 'documentos',
-    etiqueta: 'Documentos técnicos',
-    icono: 'documento',
-    permisos: ['DOCUMENTO_GESTIONAR'],
+    ruta: 'calendario',
+    etiqueta: 'Calendario',
+    grupo: 'Operaciones',
+    icono: 'calendario',
+    permisos: ORDENES,
   },
-  { ruta: 'usuarios', etiqueta: 'Usuarios', icono: 'usuarios', permisos: ['USUARIO_GESTIONAR'] },
-  { ruta: 'roles', etiqueta: 'Roles y permisos', icono: 'escudo', permisos: ['ROL_GESTIONAR'] },
-  { ruta: 'auditoria', etiqueta: 'Auditoría', icono: 'historial', permisos: ['AUDITORIA_VER'] },
+  {
+    ruta: 'manuales',
+    etiqueta: 'Manuales y documentación',
+    grupo: 'Recursos',
+    icono: 'libro',
+    permisos: ['MAQUINA_VER', 'DOCUMENTO_GESTIONAR'],
+  },
+  {
+    ruta: 'notificaciones',
+    etiqueta: 'Notificaciones',
+    grupo: 'Comunicación',
+    icono: 'campana',
+    permisos: [],
+  },
+  {
+    ruta: 'usuarios',
+    etiqueta: 'Usuarios',
+    grupo: 'Administración',
+    icono: 'usuarios',
+    permisos: ['USUARIO_GESTIONAR'],
+  },
+  {
+    ruta: 'roles',
+    etiqueta: 'Roles y permisos',
+    grupo: 'Administración',
+    icono: 'escudo',
+    permisos: ['ROL_GESTIONAR'],
+  },
+  {
+    ruta: 'areas',
+    etiqueta: 'Áreas',
+    grupo: 'Administración',
+    icono: 'area',
+    permisos: ['AREA_GESTIONAR'],
+  },
+  {
+    ruta: 'auditoria',
+    etiqueta: 'Auditoría',
+    grupo: 'Administración',
+    icono: 'historial',
+    permisos: ['AUDITORIA_VER'],
+  },
 ] as const satisfies readonly Seccion[];

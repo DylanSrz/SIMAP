@@ -3,9 +3,14 @@ import { CanActivateFn, Router } from '@angular/router';
 import { SesionStore } from '../../core/auth/sesion.store';
 import { SECCIONES } from '../../core/navegacion/secciones';
 
-/** Lleva a la primera sección permitida: no todos los roles ven el dashboard. */
+/**
+ * Lleva al panel o, si el usuario no lo ve, a su primera sección. El asistente va
+ * primero en el menú, pero no es una página de inicio.
+ */
 export const inicioGuard: CanActivateFn = () => {
   const sesion = inject(SesionStore);
-  const primera = SECCIONES.find((seccion) => sesion.tieneAlguno(seccion.permisos));
-  return inject(Router).createUrlTree(['/', primera?.ruta ?? 'sin-permiso']);
+  const inicio = SECCIONES.find(
+    (seccion) => seccion.ruta !== 'asistente' && sesion.tieneAlguno(seccion.permisos),
+  );
+  return inject(Router).createUrlTree(['/', inicio?.ruta ?? 'sin-permiso']);
 };

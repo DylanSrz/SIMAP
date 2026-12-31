@@ -18,6 +18,11 @@
   --color-alerta: #dc2626;
   --color-info: #2563eb;
   --color-neutro: #64748b;
+
+  /* Tonos de la interfaz en Figma, aparte de la paleta institucional. */
+  --color-borde: #e3ebfb;
+  --color-texto: #29374d;
+  --color-texto-suave: #63728a;
 }
 
 @layer base {
