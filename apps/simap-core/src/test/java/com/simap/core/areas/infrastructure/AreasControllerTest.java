@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -22,7 +21,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
@@ -44,7 +42,7 @@ class AreasControllerTest {
 
     private static final String RUTA = "/api/v1/areas";
     private final GestionarAreas areas = mock(GestionarAreas.class);
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new ControladorDePrueba(areas)).build();
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new AreasController(areas)).build();
 
     @Test
     void creaUnAreaConLosCamposOpcionalesYDevuelveSuUbicacion() throws Exception {
@@ -150,7 +148,7 @@ class AreasControllerTest {
     @Test
     void traduceLaValidacionDeAplicacionYLosIdentificadoresNoNumericos() throws Exception {
         var servicio = new GestionarAreasServicio(mock(RepositorioAreas.class), mock(ConsultarMotoresActivosDeArea.class));
-        var mvcConServicio = MockMvcBuilders.standaloneSetup(new ControladorDePrueba(servicio)).build();
+        var mvcConServicio = MockMvcBuilders.standaloneSetup(new AreasController(servicio)).build();
 
         mvcConServicio.perform(get(RUTA + "/texto"))
                 .andExpect(status().isBadRequest())
@@ -284,12 +282,4 @@ class AreasControllerTest {
                 "IllegalArgumentException", "Un área no puede ser su propia área padre");
     }
 
-    @TestComponent
-    @RestController
-    static class ControladorDePrueba extends AreasController {
-
-        ControladorDePrueba(GestionarAreas areas) {
-            super(areas);
-        }
-    }
 }

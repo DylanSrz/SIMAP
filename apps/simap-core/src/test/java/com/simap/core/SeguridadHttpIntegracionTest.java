@@ -39,7 +39,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -47,6 +50,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -60,6 +64,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -317,7 +322,109 @@ class SeguridadHttpIntegracionTest extends SoportePostgresTest {
         mvc.perform(post(LECTURAS).with(tokenConPermisos(VER, GESTIONAR))).andExpect(status().isForbidden());
         mvc.perform(get(LOGIN).with(tokenConPermisos(VER))).andExpect(status().isForbidden());
         mvc.perform(get("/logout").with(tokenConPermisos(VER))).andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/areas").with(tokenConPermisos("AREA_GESTIONAR"))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/roles/1/usuarios").with(tokenConPermisos("ROL_GESTIONAR")))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/permisos").with(tokenConPermisos("ROL_GESTIONAR")))
+                .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    void autorizaLaEdicionDeRolesAntesDeProcesarElJsonYElIdentificador(boolean jsonMalformado) throws Exception {
+        long rol = crearRol("PRECEDENCIA", true, VER);
+        String detalle = "/api/v1/roles/" + rol;
+        String cambio = """
+                {"nombre":"Renombrado","descripcion":"Cambio","activo":false,"permisos":["AREA_GESTIONAR"]}
+                """;
+        String rutaInvalida = jsonMalformado ? detalle : "/api/v1/roles/no-numerico";
+        String cuerpoInvalido = jsonMalformado ? "{" : cambio;
+        comprobarPrecedencia(() -> json(put(rutaInvalida), cuerpoInvalido), "ROL_GESTIONAR");
+        comprobarDenegada(json(put(detalle), cambio));
+
+        assertThat(jdbc.queryForMap("SELECT nombre, descripcion, activo FROM rol WHERE id = ?", rol))
+                .containsEntry("nombre", "HTTP_PRUEBA_PRECEDENCIA")
+                .containsEntry("descripcion", "Rol de prueba HTTP").containsEntry("activo", true);
+        assertThat(jdbc.queryForList("""
+                SELECT p.codigo FROM rol_permiso rp JOIN permiso p ON p.id = rp.permiso_id WHERE rp.rol_id = ?
+                """, String.class, rol)).containsExactly(VER);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    void autorizaElRenombradoDeAreasAntesDeProcesarElJsonYElIdentificador(boolean jsonMalformado) throws Exception {
+        long area = crearAreaPrecedencia();
+        String detalle = "/api/v1/areas/" + area;
+        String cambio = "{\"nombre\":\"Área renombrada\"}";
+        String rutaInvalida = jsonMalformado ? detalle : "/api/v1/areas/no-numerico";
+        String cuerpoInvalido = jsonMalformado ? "{" : cambio;
+        comprobarPrecedencia(() -> json(patch(rutaInvalida), cuerpoInvalido), "AREA_GESTIONAR");
+        comprobarDenegada(json(patch(detalle), cambio));
+
+        assertThat(jdbc.queryForMap("SELECT nombre, activo FROM area WHERE id = ?", area))
+                .containsEntry("nombre", "Área de precedencia HTTP").containsEntry("activo", true);
+    }
+
+    @Test
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    void autorizaLaEdicionDeUmbralesAntesDeProcesarElJson() throws Exception {
+        long area = crearAreaPrecedencia();
+        jdbc.update("""
+                INSERT INTO maquina (area_id, tipo_maquina_id, codigo_interno, nombre, umbral_temp_alerta_c)
+                SELECT ?, id, 'MOT-HTTP', 'Motor de precedencia HTTP', 60
+                FROM tipo_maquina WHERE codigo = 'MOTOR_ELECTRICO'
+                """, area);
+        comprobarPrecedencia(() -> json(put(UMBRALES), "{"), GESTIONAR);
+        comprobarDenegada(json(put(UMBRALES), "{\"temperaturaAlertaC\":70}"));
+
+        assertThat(jdbc.queryForObject(
+                "SELECT umbral_temp_alerta_c FROM maquina WHERE codigo_interno = 'MOT-HTTP'", BigDecimal.class))
+                .isEqualByComparingTo("60");
+    }
+
+    private void comprobarPrecedencia(Supplier<MockHttpServletRequestBuilder> solicitud, String permiso)
+            throws Exception {
+        mvc.perform(solicitud.get()).andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+        mvc.perform(solicitud.get().header(HttpHeaders.AUTHORIZATION, "Bearer token-malformado"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("invalid_token")));
+        comprobarDenegada(solicitud.get());
+        mvc.perform(solicitud.get().with(tokenConPermisos(permiso))).andExpect(status().isBadRequest());
+    }
+
+    private void comprobarDenegada(MockHttpServletRequestBuilder solicitud) throws Exception {
+        mvc.perform(solicitud.with(tokenConPermisos(VER))).andExpect(status().isForbidden())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("insufficient_scope")))
+                .andExpect(jsonPath("$.mensaje").value("Permisos insuficientes"));
+    }
+
+    private long crearAreaPrecedencia() {
+        return jdbc.queryForObject("""
+                INSERT INTO area (codigo, nombre) VALUES ('AREA-PRECEDENCIA-HTTP', 'Área de precedencia HTTP')
+                RETURNING id
+                """, Long.class);
+    }
+
+    private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder solicitud, String cuerpo) {
+        return solicitud.contentType(MediaType.APPLICATION_JSON).content(cuerpo);
+    }
+
+    @Test
+    void unRolPersonalizadoPuedeGestionarRolesConElPermisoEmitidoEnElLogin() throws Exception {
+        long rol = crearRol("COORDINADOR_DE_TURNO", true, "ROL_GESTIONAR");
+        crearUsuario(CORREO_ACTIVO, rol, true, true, generador.generar(CLAVE_PRUEBA));
+        var respuesta = mvc.perform(login(CORREO_ACTIVO, CLAVE_PRUEBA)).andExpect(status().isOk())
+                .andReturn().getResponse();
+        String bearer = "Bearer " + mapper.readTree(respuesta.getContentAsString()).path("token").textValue();
+
+        mvc.perform(get("/api/v1/roles").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/permisos").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/areas").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isForbidden());
     }
 
     @Test

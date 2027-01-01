@@ -18,6 +18,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.config.ObjectPostProcessor;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -51,12 +52,17 @@ import java.util.Map;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableWebSecurity
+@EnableMethodSecurity
 class SeguridadHttpConfiguracion {
 
     private static final Logger LOG = LoggerFactory.getLogger(SeguridadHttpConfiguracion.class);
     private static final String MAQUINA_VER = "MAQUINA_VER";
     private static final String MAQUINA_GESTIONAR = "MAQUINA_GESTIONAR";
+    private static final String AREA_GESTIONAR = "AREA_GESTIONAR";
+    private static final String ROL_GESTIONAR = "ROL_GESTIONAR";
     private static final String MAQUINAS = "/api/v1/maquinas/{codigoInterno}";
+    private static final String AREAS = "/api/v1/areas";
+    private static final String ROLES = "/api/v1/roles";
     private static final String REFERENCIA = "/api/v1/referencia/maquinas/{codigo}/requisito-manual";
     private static final String DEMO = "/api/v1/lecturas/recientes";
     private static final String[] DOCUMENTACION = {
@@ -87,10 +93,20 @@ class SeguridadHttpConfiguracion {
                 .sessionManagement(sesion -> sesion.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .securityContext(contexto -> contexto.securityContextRepository(contextoSolicitud))
                 .authorizeHttpRequests(reglas -> {
+                    // La cadena comprueba permisos antes de que MVC resuelva los argumentos del controlador.
                     reglas.requestMatchers(errorInterno, publicas).permitAll()
                             .requestMatchers(HttpMethod.GET, MAQUINAS + "/lecturas", MAQUINAS + "/lecturas/actual",
                                     MAQUINAS + "/lecturas/stream", MAQUINAS + "/umbrales").hasAuthority(MAQUINA_VER)
-                            .requestMatchers(HttpMethod.PUT, MAQUINAS + "/umbrales").hasAuthority(MAQUINA_GESTIONAR);
+                            .requestMatchers(HttpMethod.PUT, MAQUINAS + "/umbrales").hasAuthority(MAQUINA_GESTIONAR)
+                            .requestMatchers(HttpMethod.GET, AREAS, AREAS + "/{id}").hasAuthority(AREA_GESTIONAR)
+                            .requestMatchers(HttpMethod.POST, AREAS).hasAuthority(AREA_GESTIONAR)
+                            .requestMatchers(HttpMethod.PATCH, AREAS + "/{id}", AREAS + "/{id}/desactivar")
+                                    .hasAuthority(AREA_GESTIONAR)
+                            .requestMatchers(HttpMethod.GET, ROLES, ROLES + "/{id}", "/api/v1/permisos")
+                                    .hasAuthority(ROL_GESTIONAR)
+                            .requestMatchers(HttpMethod.POST, ROLES).hasAuthority(ROL_GESTIONAR)
+                            .requestMatchers(HttpMethod.PUT, ROLES + "/{id}").hasAuthority(ROL_GESTIONAR)
+                            .requestMatchers(HttpMethod.DELETE, ROLES + "/{id}").hasAuthority(ROL_GESTIONAR);
                     if (desarrollo) {
                         reglas.requestMatchers(HttpMethod.GET, REFERENCIA, DEMO).hasAuthority(MAQUINA_VER);
                     }
