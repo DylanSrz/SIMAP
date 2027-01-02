@@ -4,24 +4,23 @@
 services:
   # ----------------------------------------------------------------------------
   # Servicios de SIMAP (los de infraestructura están más abajo)
-  # Cada dueño descomenta y ajusta su bloque cuando su servicio tenga Dockerfile.
+  # Cada dueño agrega su bloque cuando su servicio tenga Dockerfile.
   # Dentro de esta red los servicios se llaman por su nombre (postgres, rabbitmq,
   # mosquitto), no por localhost. Agrega las variables nuevas a .env.example.
   # ----------------------------------------------------------------------------
-  # simap-notifications:
-  #   build: ../apps/simap-notifications
-  #   container_name: simap-notifications
-  #   restart: unless-stopped
-  #   environment:
-  #     DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-  #     RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672
-  #   ports:
-  #     - "3000:3000"
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #     rabbitmq:
-  #       condition: service_healthy
+  simap-notifications:
+    build: ../apps/simap-notifications
+    container_name: simap-notifications
+    restart: unless-stopped
+    environment:
+      # Con "production" no arranca hasta tener el adaptador de Amazon SES.
+      NODE_ENV: ${SIMAP_NOTIFICATIONS_ENV:-development}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    ports:
+      - "${SIMAP_NOTIFICATIONS_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   simap-ai:
     build: ../apps/simap-ai
