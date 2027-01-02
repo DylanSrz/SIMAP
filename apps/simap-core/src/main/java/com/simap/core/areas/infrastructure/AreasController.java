@@ -20,6 +20,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -27,18 +30,17 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.net.URI;
 import java.util.List;
 import java.util.Set;
 
-/**
- * API REST para la gestión de áreas.
- * Su habilitación depende de las HU #31 y #33 para garantizar
- * el acceso mediante el permiso AREA_GESTIONAR.
- */
+@RestController
 @RequestMapping(value = AreasController.RUTA, produces = MediaType.APPLICATION_JSON_VALUE)
+@ApiResponse(responseCode = "401", description = "Bearer ausente, inválido o vencido")
+@ApiResponse(responseCode = "403", description = "Falta el permiso AREA_GESTIONAR")
 class AreasController {
 
     private static final Logger LOG = LoggerFactory.getLogger(AreasController.class);
@@ -53,6 +55,7 @@ class AreasController {
         this.areas = areas;
     }
 
+    @PreAuthorize("hasAuthority('AREA_GESTIONAR')")
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Crea un área")
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
@@ -70,6 +73,7 @@ class AreasController {
         return ResponseEntity.created(URI.create(RUTA + "/" + respuesta.id())).body(respuesta);
     }
 
+    @PreAuthorize("hasAuthority('AREA_GESTIONAR')")
     @GetMapping
     @Operation(summary = "Lista las áreas activas e inactivas en orden ascendente de identificador")
     @ApiResponse(responseCode = "200", description = "Listado de áreas", useReturnTypeSchema = true)
@@ -77,6 +81,7 @@ class AreasController {
         return areas.listar().stream().map(AreaRespuesta::desde).toList();
     }
 
+    @PreAuthorize("hasAuthority('AREA_GESTIONAR')")
     @GetMapping("/{id}")
     @Operation(summary = "Consulta un área por su identificador")
     @ApiResponse(responseCode = "200", description = "Área encontrada", useReturnTypeSchema = true)
@@ -86,6 +91,7 @@ class AreasController {
         return AreaRespuesta.desde(areas.consultar(id));
     }
 
+    @PreAuthorize("hasAuthority('AREA_GESTIONAR')")
     @PatchMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Renombra un área")
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
@@ -100,6 +106,7 @@ class AreasController {
         return AreaRespuesta.desde(areas.renombrar(id, solicitud.nombre()));
     }
 
+    @PreAuthorize("hasAuthority('AREA_GESTIONAR')")
     @PatchMapping("/{id}/desactivar")
     @Operation(summary = "Desactiva un área sin motores activos")
     @ApiResponse(responseCode = "200", description = "Área inactiva", useReturnTypeSchema = true)
@@ -158,9 +165,11 @@ class AreasController {
                 "No se puede desactivar el área. Cantidad de motores activos: " + cantidad, cantidad));
     }
 
-    // Al habilitar la API, las excepciones de seguridad deben llegar a Spring Security.
     @ExceptionHandler(RuntimeException.class)
     ResponseEntity<ErrorRespuesta> errorInterno(RuntimeException excepcion) {
+        if (excepcion instanceof AccessDeniedException || excepcion instanceof AuthenticationException) {
+            throw excepcion;
+        }
         LOG.error("Error inesperado al gestionar áreas", excepcion);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "No se pudo completar la operación de áreas.");
     }

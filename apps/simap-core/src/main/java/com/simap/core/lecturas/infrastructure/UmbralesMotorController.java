@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -40,6 +41,7 @@ class UmbralesMotorController {
         this.configurarUmbrales = configurarUmbrales;
     }
 
+    @PreAuthorize("hasAuthority('MAQUINA_VER')")
     @GetMapping(
             value = "/api/v1/maquinas/{codigoInterno}/umbrales",
             produces = MediaType.APPLICATION_JSON_VALUE)
@@ -59,6 +61,7 @@ class UmbralesMotorController {
         }
     }
 
+    @PreAuthorize("hasAuthority('MAQUINA_GESTIONAR')")
     @PutMapping(
             value = "/api/v1/maquinas/{codigoInterno}/umbrales",
             consumes = MediaType.APPLICATION_JSON_VALUE,

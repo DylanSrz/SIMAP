@@ -120,7 +120,7 @@ No agregues tecnologías de la lista Won't ni dependencias nuevas sin que el equ
 ## Reglas de negocio
 
 1. No hay registro público: el administrador se crea con datos semilla; él crea los usuarios, que activan su cuenta con un enlace de un solo uso enviado por correo. Nunca se envía la contraseña en texto plano.
-2. Los permisos son un catálogo fijo; los roles los crea el administrador (modelo tipo IAM de AWS). El rol Administrador es fijo: no se edita ni se borra. Supervisor de mantenimiento, técnico de mantenimiento y operador vienen como plantillas editables. Siempre debe quedar al menos un usuario activo con permiso para administrar roles.
+2. Los permisos son un catálogo fijo. Quien tenga `ROL_GESTIONAR` puede crear roles. El rol de sistema Administrador es inmutable. Las plantillas de supervisor de mantenimiento, técnico de mantenimiento y operador se pueden editar cuando carecen de usuarios asociados. Los roles personalizados se pueden editar con usuarios asociados. Cualquier asociación impide el borrado del rol. Siempre debe quedar al menos un usuario activo asociado a un rol activo con `ROL_GESTIONAR`.
 3. Una máquina no queda activa sin al menos un manual técnico.
 4. Una máquina tiene componentes; cada componente tiene su intervalo preventivo en días o en horas de uso.
 5. Al cumplirse el intervalo se genera la orden preventiva. Programar y asignar es del supervisor: la IA nunca programa mantenimientos.
