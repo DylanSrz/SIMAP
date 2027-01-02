@@ -1,5 +1,13 @@
 @import 'tailwindcss';
 
+/* Tipografía de la marca. Licencia OFL en public/fonts/LICENSE.txt. */
+@font-face {
+  font-family: 'Montserrat';
+  src: url('/fonts/montserrat.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 /*
  * Tokens de la identidad visual (apps/web/README.md).
  * Se borra la paleta de Tailwind para que solo existan los colores de la marca.
@@ -23,6 +31,8 @@
   --color-borde: #e3ebfb;
   --color-texto: #29374d;
   --color-texto-suave: #63728a;
+
+  --font-sans: 'Montserrat', ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {

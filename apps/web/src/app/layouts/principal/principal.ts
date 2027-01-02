@@ -35,7 +35,7 @@ import { MenuLateral } from './menu-lateral';
           [class.justify-center]="contraido()"
         >
           @if (!contraido()) {
-            <img src="logo-simap.svg" alt="" width="40" height="40" />
+            <img src="logo-simap.svg" alt="" class="size-10 rounded-xl bg-primario/10 p-1.5" />
             <p class="flex-1 text-lg font-bold text-noche">SIMAP</p>
           }
           <button
