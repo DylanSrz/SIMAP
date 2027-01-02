@@ -7,7 +7,6 @@ Frontend responsive de SIMAP: administración y supervisión en PC; técnico y o
 - Angular 22.3 con TypeScript 6 estricto
 - Tailwind CSS 4.3 con los colores de la identidad visual como tokens
 - Tipografía Montserrat (OFL) e iconos de Boxicons (MIT), incluidos en el repositorio
-- Tailwind CSS con los colores de la identidad visual como tokens
 - Despliegue en AWS Amplify Hosting
 
 ## Cómo ejecutarlo
