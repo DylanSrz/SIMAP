@@ -1,6 +1,6 @@
 # ADR 0009: TypeORM para la persistencia de simap-notifications
 
-- Estado: propuesta
+- Estado: aceptada
 - Fecha: 2026-12-30
 - Relacionada con: [issue #63](https://github.com/DylanSrz/SIMAP/issues/63), [ADR 0002](0002-solo-postgresql.md) y [ADR 0003](0003-arquitectura-microservicios.md)
 

@@ -71,7 +71,7 @@ Decisiones registradas en `docs/adr/`:
 - `0006`: frontend en Angular y despliegue en AWS (Amplify Hosting para el frontend, EC2 para los servicios).
 - `0007`: se descartan el auditor de señales MQTT y las órdenes predictivas.
 - `0008`: BCrypt para el administrador semilla con `spring-security-crypto`. [ADR 0008](docs/adr/0008-bcrypt-administrador-semilla.md).
-- `0009` (propuesta): TypeORM para la persistencia de `simap-notifications`. [ADR 0009](docs/adr/0009-typeorm-simap-notifications.md).
+- `0009`: TypeORM para la persistencia de `simap-notifications`. [ADR 0009](docs/adr/0009-typeorm-simap-notifications.md).
 - `0010`: emisión y validación de JWT HS256 en simap-core. [ADR 0010](docs/adr/0010-jwt-simap-core.md).
 - `0011`: login y autorización HTTP por códigos de permiso con `spring-boot-starter-oauth2-resource-server`. [ADR 0011](docs/adr/0011-login-y-autorizacion-http.md).
 - `0012`: vigencia del JWT en lecturas SSE y consumo mediante Bearer y `fetch`. [ADR 0012](docs/adr/0012-vigencia-jwt-sse.md).
