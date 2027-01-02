@@ -1,0 +1,135 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Archivos de SIMAP (manuales, adjuntos y notas de voz) en un bucket S3 privado.
+  Se suben y descargan con URLs firmadas de corta duracion.
+
+# Uso: ver "Archivos en S3" en infra/README.md. Un stack por ambiente:
+# simap-archivos-dev y simap-archivos-prod.
+
+Parameters:
+  Ambiente:
+    Type: String
+    AllowedValues: [dev, prod]
+    Description: En prod tambien se crea el rol de la EC2
+  OrigenesPermitidos:
+    Type: CommaDelimitedList
+    Default: http://localhost:4200
+    Description: Origenes del frontend para CORS, separados por coma y sin barra final
+
+Conditions:
+  EsProd: !Equals [!Ref Ambiente, prod]
+
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+    # Si alguien borra el stack, el bucket y sus archivos se conservan.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      # Sin BucketName: AWS genera un nombre único a partir del nombre del stack.
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      # Permite recuperar un archivo sobrescrito o borrado durante 30 días.
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: limpiar-versiones-viejas-y-cargas-incompletas
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: !Ref OrigenesPermitidos
+            AllowedMethods: [GET, HEAD, PUT]
+            # If-None-Match evita sobrescribir un archivo ya subido.
+            # Range permite que un visor de PDF pida solo las páginas que muestra.
+            AllowedHeaders: [Content-Type, If-None-Match, Range]
+            ExposedHeaders: [Accept-Ranges, Content-Length, Content-Range, ETag]
+            MaxAge: 3000
+      Tags:
+        - { Key: proyecto, Value: simap }
+        - { Key: ambiente, Value: !Ref Ambiente }
+
+  PoliticaBucket:
+    Type: AWS::S3::BucketPolicy
+    # Se conserva junto con el bucket para que nunca quede sin estas reglas.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SoloHttps
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Bucket.Arn, !Sub "${Bucket.Arn}/*"]
+            Condition:
+              Bool: { "aws:SecureTransport": "false" }
+          # Tope de 10 minutos para toda URL firmada, aunque el código pida más.
+          - Sid: UrlFirmadaMaximo10Minutos
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: !Sub "${Bucket.Arn}/*"
+            Condition:
+              StringEquals: { "s3:authType": REST-QUERY-STRING }
+              NumericGreaterThan: { "s3:signatureAge": "600000" }
+
+  # Identidad de la EC2: recibe credenciales temporales, sin claves en el .env.
+  RolEc2:
+    Type: AWS::IAM::Role
+    Condition: EsProd
+    Properties:
+      Description: Rol de la EC2 principal de SIMAP
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: archivos-s3
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                # DeleteObject: el backend borra los archivos que rechaza.
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource:
+                  - !Sub "${Bucket.Arn}/manuales/*"
+                  - !Sub "${Bucket.Arn}/adjuntos/*"
+                  - !Sub "${Bucket.Arn}/notas-voz/*"
+      Tags:
+        - { Key: proyecto, Value: simap }
+        - { Key: ambiente, Value: !Ref Ambiente }
+
+  # La EC2 no usa el rol directamente: se le asigna este perfil, que lo contiene.
+  PerfilEc2:
+    Type: AWS::IAM::InstanceProfile
+    Condition: EsProd
+    Properties:
+      Roles: [!Ref RolEc2]
+
+Outputs:
+  NombreBucket:
+    Description: Valor de SIMAP_S3_BUCKET
+    Value: !Ref Bucket
+  NombrePerfilEc2:
+    Condition: EsProd
+    Description: Perfil de instancia que se asigna a la EC2 (issue 24)
+    Value: !Ref PerfilEc2
