@@ -8,7 +8,7 @@ El modelo se diseña estrictamente a partir de los requerimientos del sistema y 
 
 - **Notion — *Definición inicial del proyecto*** (espacio *SIMAP – Proyecto integrador*): 8 módulos funcionales (inventario de motores eléctricos, usuarios/RBAC, planificación de mantenimiento preventivo y correctivo, registro y seguimiento de fallas/anomalías, integración ESP32/MQTT, monitoreo en tiempo real, asistente IA/LLM con confirmación humana y auditoría, historial técnico y trazabilidad).
 - **Notion — *Investigación: Tipos de motores eléctricos***: campos normalizados de clasificación del motor (`tipo_alimentacion`, `fases`, `principio_funcionamiento`, `construccion_rotor`, `sistema_control`), los 12 grupos de datos de placa de identificación (*nameplate*), componentes críticos y su relación con temperatura/humedad (clase de aislamiento IEC 60085 y grado IP).
-- **Notion — *Roles y permisos***: modelo tipo IAM con catálogo fijo de 14 permisos, rol `ADMINISTRADOR` fijo y 3 plantillas editables (`SUPERVISOR_MANTENIMIENTO`, `TECNICO_MANTENIMIENTO`, `OPERADOR`).
+- **Notion — *Roles y permisos***: modelo tipo IAM con catálogo fijo de 14 permisos, rol `ADMINISTRADOR` fijo y 3 plantillas (`SUPERVISOR_MANTENIMIENTO`, `TECNICO_MANTENIMIENTO`, `OPERADOR`) editables cuando carecen de usuarios asociados.
 - **Repositorio — [`CLAUDE.md`](../../CLAUDE.md)** y **ADRs [`0001`](../adr/0001-arquitectura-hexagonal.md)–[`0007`](../adr/0007-descarta-auditor-mqtt-y-ordenes-predictivas.md)**:
   - Solo PostgreSQL con `JSONB` para datos variables/extensibles y esquema `auditoria` de solo inserciones (ADR 0002).
   - Arquitectura de 5 microservicios con arquitectura hexagonal interna por servicio (ADRs 0001, 0003, 0004, 0005, 0007).
@@ -470,11 +470,13 @@ Cada relación del modelo incluye su cardinalidad exacta (`origen` → `destino`
 | :--- | :--- | :--- | :--- |
 | `id` | `BIGSERIAL` | `PK` | Identificador único del área. |
 | `area_padre_id` | `BIGINT` | `NULL`, `FK -> area(id)`, `CHECK (area_padre_id <> id)` | Permite jerarquía planta → bodega → salón. |
-| `codigo` | `VARCHAR(30)` | `NOT NULL`, `UNIQUE` | Código corto del área (ej. `PLANTA-A`, `BOD-02`). |
-| `nombre` | `VARCHAR(120)` | `NOT NULL` | Nombre legible del área. |
+| `codigo` | `VARCHAR(30)` | `NOT NULL`, `UNIQUE`, `ck_area_codigo_normalizado` | Código único que distingue mayúsculas y minúsculas. |
+| `nombre` | `VARCHAR(120)` | `NOT NULL`, `ck_area_nombre_normalizado`, `uq_area_nombre_sin_mayusculas` | Nombre único sin distinguir mayúsculas y minúsculas, incluidas las áreas inactivas. |
 | `descripcion` | `TEXT` | `NULL` | Detalle opcional de ubicación física. |
 | `activo` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Desactivación lógica (preserva historial). |
 | `creado_en` / `actualizado_en` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Auditoría temporal de registro. |
+
+El nombre y el código se almacenan sin espacios exteriores de la propiedad Unicode `White_Space`. Conservan los espacios interiores y su escritura. Para buscar duplicados de nombre se aplica `lower` con la colación ICU raíz (`und-x-icu`) y se compara el resultado con la colación binaria `C`, sin eliminar acentos ni aplicar normalización Unicode adicional.
 
 #### `tipo_maquina`
 | Columna | Tipo PostgreSQL | Restricciones | Descripción |

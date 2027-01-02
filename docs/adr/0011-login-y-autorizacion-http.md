@@ -23,4 +23,6 @@ La configuración de CORS se trata en el [issue #111](https://github.com/DylanSr
 
 La apertura SSE exige Bearer válido y `MAQUINA_VER`. El [ADR 0012](0012-vigencia-jwt-sse.md) define el cierre al expirar el JWT y el contrato del cliente SSE. Los JWT autocontenidos conservan los permisos del momento de emisión hasta el vencimiento.
 
+En la HU #33, las reglas HTTP explícitas comprueban los permisos antes de que MVC resuelva la entrada y las operaciones protegidas los vuelven a comprobar con `@PreAuthorize`. Retirar un permiso afecta a los JWT emitidos después del cambio. Un JWT anterior con `ROL_GESTIONAR` puede seguir autorizando la gestión de roles hasta su vencimiento, incluida una escritura que cumpla las reglas vigentes en la base.
+
 La búsqueda de correos y los límites ante intentos abusivos se documentan en el [README de simap-core](../../apps/simap-core/README.md#límites-operativos-del-login). El aprovisionamiento de `SIMAP_JWT_SECRET` es un requisito de arranque, incluido el uso de Actuator para comprobar salud.

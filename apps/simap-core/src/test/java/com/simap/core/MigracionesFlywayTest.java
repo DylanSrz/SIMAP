@@ -65,14 +65,15 @@ class MigracionesFlywayTest extends SoportePostgresTest {
     private JdbcTemplate jdbc;
 
     @Test
-    void aplicaMigracionesV1yV2YValidaHistorial() {
+    void aplicaMigracionesV1AV3YValidaHistorial() {
         MigrationInfo[] aplicadas = flyway.info().applied();
 
         assertThat(aplicadas)
                 .extracting(m -> m.getVersion().getVersion(), MigrationInfo::getDescription)
                 .contains(
                         tuple("1", "esquema inicial"),
-                        tuple("2", "catalogos y roles")
+                        tuple("2", "catalogos y roles"),
+                        tuple("3", "unicidad nombre area")
                 );
 
         flyway.validate();

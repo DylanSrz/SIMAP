@@ -70,7 +70,9 @@ Las migraciones viven en `src/main/resources/db/migration/` y se ejecutan autom�
 - **`V1__esquema_inicial.sql`:** habilita `pgcrypto` (extensión *trusted* en PostgreSQL 16, compatible con Docker Compose y Amazon RDS sin `SUPERUSER`), crea las 37 tablas del esquema `public` con llaves foráneas, restricciones e índices, y crea el esquema separado `auditoria` con `auditoria.registro_auditoria` protegida como **solo inserciones** (trigger `BEFORE UPDATE OR DELETE OR TRUNCATE` y `REVOKE ... FROM PUBLIC`).
 - **`V2__catalogos_y_roles.sql`:** siembra el rol fijo `ADMINISTRADOR`, las 3 plantillas editables (`SUPERVISOR_MANTENIMIENTO`, `TECNICO_MANTENIMIENTO`, `OPERADOR`), el catálogo fijo de 14 permisos, `rol_permiso`, `tipo_maquina = MOTOR_ELECTRICO`, catálogos del motor y parámetros iniciales del sistema (el usuario administrador semilla se crea al iniciar `simap-core`, no en la migración SQL).
 
-Las mismas migraciones corren sin cambios en **Docker Compose** (`infra/docker-compose.yml`) y en **Amazon RDS PostgreSQL** (basta con configurar `SIMAP_DB_URL` con `?sslmode=require` y las credenciales correspondientes).
+- **`V3__unicidad_nombre_area.sql`:** normaliza nombres y códigos de áreas según el [modelo de datos](../../docs/datos/modelo-datos.md#area) y garantiza la unicidad global del nombre, incluidas las áreas inactivas. Si detecta valores vacíos o colisiones tras normalizar, cancela la migración sin aplicar cambios.
+
+PostgreSQL debe ofrecer la colación ICU raíz `pg_catalog."und-x-icu"` para aplicar V3. En Docker Compose (`infra/docker-compose.yml`) se usa PostgreSQL 16. Antes de aplicar la migración en Amazon RDS, comprueba que la instancia tenga disponible esa colación y configura `SIMAP_DB_URL` con `?sslmode=require` y las credenciales correspondientes.
 
 En PowerShell puedes probar el JAR generado por `verify` en el puerto 8081.
 
@@ -114,20 +116,22 @@ Envía `POST /api/auth/login` con `Content-Type: application/json` y un objeto d
 
 Para las rutas protegidas, envía `Authorization: Bearer <token>`. En Swagger UI de desarrollo puedes proporcionar el token mediante **Authorize**.
 
-| Método y ruta | Política transitoria |
+| Método y ruta | Acceso |
 | --- | --- |
 | `POST /api/auth/login`, `GET /actuator/health` | Públicos |
 | `GET /swagger-ui`, `/swagger-ui/**`, `/v3/api-docs`, `/v3/api-docs/**`, `/v3/api-docs.yaml` | Públicos en `dev & !prod`, 404 fuera de ese perfil |
 | `GET /api/v1/maquinas/{codigoInterno}/lecturas`, `/lecturas/actual`, `/lecturas/stream`, `/umbrales` | `MAQUINA_VER` |
 | `PUT /api/v1/maquinas/{codigoInterno}/umbrales` | `MAQUINA_GESTIONAR` |
+| `GET` y `POST /api/v1/roles`, `GET`, `PUT` y `DELETE /api/v1/roles/{id}`, `GET /api/v1/permisos` | `ROL_GESTIONAR` |
+| `GET` y `POST /api/v1/areas`, `GET` y `PATCH /api/v1/areas/{id}`, `PATCH /api/v1/areas/{id}/desactivar` | `AREA_GESTIONAR` |
 | `GET /api/v1/referencia/maquinas/{codigo}/requisito-manual`, `GET /api/v1/lecturas/recientes` | `MAQUINA_VER` en `dev & !prod`, 404 fuera de ese perfil |
 | Otras solicitudes | Denegadas por defecto |
 
 Las rutas protegidas devuelven `400` para errores clasificados por Spring Security como `invalid_request`, `401` si falta el Bearer o si se clasifica como `invalid_token`, incluido un token vencido, y `403` si el token válido carece del permiso. Estas respuestas llevan `WWW-Authenticate: Bearer`. Los fallos operativos del login o de la validación Bearer responden `500` con un mensaje genérico y se registran como eventos sanitizados. Consulta el [ADR 0011](../../docs/adr/0011-login-y-autorizacion-http.md).
 
-### Incorporar una ruta protegida antes de la HU #33
+### Incorporar una ruta protegida
 
-En `SeguridadHttpConfiguracion`, agrega una regla con el método y la ruta exactos antes de `anyRequest().denyAll()`. Usa `hasAuthority("CODIGO_DEL_PERMISO")` con un código del catálogo, como en `GET /api/v1/maquinas/{codigoInterno}/umbrales` con `MAQUINA_VER`. Conserva `denyAll()` como regla final y verifica `401` sin Bearer, `403` sin el permiso y acceso con el código requerido.
+En `SeguridadHttpConfiguracion`, aplica `hasAuthority` al método y la ruta exactos antes de `anyRequest().denyAll()`. La cadena devuelve `403` si el JWT carece del permiso, antes de que Spring MVC lea el cuerpo o convierta los parámetros. En el controlador, aplica también `@PreAuthorize` con el mismo código del catálogo. Verifica `401` sin autenticación válida, `403` sin el permiso, `400` con el permiso y una entrada inválida, y acceso con una solicitud autorizada y válida.
 
 ### Límites operativos del login
 
@@ -180,6 +184,57 @@ Pagina en orden ascendente y deduplica las lecturas del histórico y del flujo u
 - `404`: máquina inexistente.
 - `503`: se alcanzó el límite de conexiones simultáneas por motor (`SIMAP_LECTURAS_SSE_MAX_SUSCRIPTORES`) o el servicio está apagándose ordenadamente.
 - `401` al abrir: Bearer ausente, inválido o vencido. `403`: falta `MAQUINA_VER`. Consulta el [ADR 0012](../../docs/adr/0012-vigencia-jwt-sse.md) para los detalles del cierre y la concurrencia.
+
+## Gestión de áreas (HU #34)
+
+Las cinco rutas están habilitadas y requieren `AREA_GESTIONAR`.
+
+| Ruta | Datos de entrada | Respuesta satisfactoria | Errores del controlador |
+| --- | --- | --- | --- |
+| `POST /api/v1/areas` | JSON con `codigo` y `nombre` obligatorios. `descripcion` y `areaPadreId` se pueden omitir o enviar como `null`. | 201 con el área creada y la cabecera `Location` de la nueva área | 400 datos inválidos, 404 área padre inexistente, 409 nombre o código duplicado, o área padre inactiva |
+| `GET /api/v1/areas` | Sin parámetros | 200 con las áreas activas e inactivas en orden ascendente por ID | — |
+| `GET /api/v1/areas/{id}` | ID entero positivo | 200 con el área consultada | 400 ID inválido, 404 área inexistente |
+| `PATCH /api/v1/areas/{id}` | ID entero positivo y JSON con solo `nombre` | 200 con el área renombrada | 400 ID o datos inválidos, 404 área inexistente, 409 nombre duplicado |
+| `PATCH /api/v1/areas/{id}/desactivar` | ID entero positivo, sin cuerpo | 200 con el área inactiva | 400 ID inválido, 404 área inexistente, 409 si el área o sus descendientes tienen motores activos |
+
+Cada área se representa con `id`, `codigo`, `nombre`, `descripcion`, `areaPadreId` y `activo`. Los errores del controlador incluyen `mensaje`. El 400 explica qué dato de entrada se debe corregir, por ejemplo el cuerpo JSON, el identificador o un campo del área. Si existen motores activos en el área o sus descendientes, el 409 agrega `cantidadMotoresActivos` con el total. Los fallos internos, incluidos los datos inconsistentes al reconstruir un área, se registran internamente y devuelven un 500 genérico sin detalles de persistencia.
+
+### Coordinación con el inventario de motores (HU #35)
+
+La desactivación cuenta los motores del área y de todos sus descendientes. Considera activos los estados `ACTIVA` y `EN_MANTENIMIENTO` y excluye `PENDIENTE_ACTIVACION` y `FUERA_DE_SERVICIO`. Si el total es cero, solo cambia el estado del área solicitada. Una subárea puede seguir activa bajo un ancestro inactivo. Para crear una subárea se exige que su padre inmediato esté activo. El administrador proporciona el código obligatorio. Los nombres y códigos se reservan globalmente, incluso cuando el área está inactiva.
+
+La desactivación bloquea el área y sus ancestros. La creación de una subárea bloquea el padre y sus ancestros antes de consultar su estado. Ambas operaciones adquieren los bloqueos por ID ascendente y los mantienen hasta finalizar la transacción.
+
+Para que el recuento se mantenga válido, las operaciones de motores que puedan aumentar el total deberán bloquear, en una sola secuencia por ID ascendente, las áreas afectadas y todos sus ancestros. Una vez adquiridos los bloqueos, deberán comprobar que el destino y todos sus ancestros estén activos antes de incorporar un motor activo, y mantener los bloqueos hasta finalizar la transacción. La integración de este protocolo y la confirmación de los estados quedan pendientes en la HU #35. Las HU #31, #33, #34 y #35 están asignadas a `JPCanas-dev`.
+
+## Gestión de roles y catálogo de permisos (HU #33)
+
+Todas estas rutas requieren `ROL_GESTIONAR`. Los objetos de rol incluyen `id`, `nombre`, `descripcion`, `activo`, `esSistema`, `esPlantilla` y los códigos de `permisos`. Las marcas `esSistema` y `esPlantilla` son campos de solo lectura.
+
+| Método y ruta | Entrada y respuesta |
+| --- | --- |
+| `GET /api/v1/roles` | `200` con roles activos e inactivos ordenados por ID |
+| `GET /api/v1/roles/{id}` | `200` con el rol y sus permisos |
+| `POST /api/v1/roles` | JSON con `nombre`, `descripcion` y `permisos`. Devuelve `201` con el rol activo y el encabezado `Location` |
+| `PUT /api/v1/roles/{id}` | JSON con `nombre`, `descripcion`, `activo` y `permisos`. Devuelve `200` con el rol actualizado |
+| `DELETE /api/v1/roles/{id}` | `204` al eliminar el rol |
+| `GET /api/v1/permisos` | `200` con el catálogo fijo, ordenado por código, con `codigo`, `modulo` y `descripcion` |
+
+Las entradas inválidas devuelven `400`, los roles inexistentes `404` y los conflictos de nombre o de negocio `409`. Los cuerpos de error incluyen un campo `mensaje`.
+
+Los roles de sistema son inmutables. Una plantilla se puede editar cuando carece de usuarios asociados. Los roles personalizados se pueden editar aunque tengan usuarios asociados. Cualquier asociación, incluso con un usuario inactivo, impide eliminar el rol.
+
+Si se retira `ROL_GESTIONAR` de un rol, un JWT emitido antes del cambio puede seguir autorizando operaciones de gestión de roles hasta su vencimiento. Un JWT emitido después del cambio refleja los permisos actualizados. La protección del último gestor activo consulta el estado vigente de la base en cada escritura.
+
+## Escrituras de roles y usuarios (HU #33 y #32)
+
+Cada alta, edición o eliminación de roles pasa por `EjecutarEscrituraRoles`. Las operaciones de la HU #32 que cambien la actividad, la existencia o el rol de un usuario deberán usar el mismo protocolo.
+
+1. Iniciar o compartir una transacción `READ COMMITTED`. Antes de consultar o bloquear roles, permisos o usuarios, adquirir `FOR NO KEY UPDATE` sobre la fila de sistema `ADMINISTRADOR` y conservarlo hasta el final. Este bloqueo entra en conflicto consigo mismo y con el `FOR UPDATE` de la semilla. Si falta la fila, la operación falla.
+2. Leer el estado en sentencias posteriores al bloqueo para ver lo confirmado por el escritor anterior. Validar y escribir dentro de esa transacción.
+3. Tras aplicar todos los cambios, verificar que exista un usuario activo con rol activo y permiso `ROL_GESTIONAR`. Si falta, propagar el error y revertir la operación completa. El caso de uso de roles realiza esta comprobación dentro del bloque transaccional.
+
+Para crear o renombrar un rol, el repositorio compara los nombres de todos los roles, incluidos los inactivos, con `Rol.claveNombre` en Java. El recorrido es lineal y aplica las mismas reglas de espacios y mayúsculas a los datos históricos. Por ejemplo, `σ` y `ς` tienen la misma clave aunque al convertirlas a minúsculas sigan siendo distintas. La restricción `UNIQUE` de V1 protege el nombre literal. La unicidad normalizada y la protección del último gestor dependen de que todos los escritores respeten el protocolo.
 
 ## Administrador semilla
 

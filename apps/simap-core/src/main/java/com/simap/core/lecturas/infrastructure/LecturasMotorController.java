@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
@@ -40,6 +41,7 @@ class LecturasMotorController {
         this.brokerSse = brokerSse;
     }
 
+    @PreAuthorize("hasAuthority('MAQUINA_VER')")
     @GetMapping(
             value = "/api/v1/maquinas/{codigoInterno}/lecturas",
             produces = MediaType.APPLICATION_JSON_VALUE)
@@ -88,6 +90,7 @@ class LecturasMotorController {
         }
     }
 
+    @PreAuthorize("hasAuthority('MAQUINA_VER')")
     @GetMapping(
             value = "/api/v1/maquinas/{codigoInterno}/lecturas/actual",
             produces = MediaType.APPLICATION_JSON_VALUE)
@@ -113,6 +116,7 @@ class LecturasMotorController {
         }
     }
 
+    @PreAuthorize("hasAuthority('MAQUINA_VER')")
     @GetMapping(
             value = "/api/v1/maquinas/{codigoInterno}/lecturas/stream",
             produces = {MediaType.TEXT_EVENT_STREAM_VALUE, MediaType.APPLICATION_JSON_VALUE})
