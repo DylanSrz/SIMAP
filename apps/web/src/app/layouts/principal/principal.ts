@@ -66,7 +66,7 @@ import { MenuLateral } from './menu-lateral';
     >
       <div class="flex h-full flex-col">
         <div class="flex min-h-20 items-center gap-3 border-b border-borde px-4">
-          <img src="logo-simap.svg" alt="" width="40" height="40" />
+          <img src="logo-simap.svg" alt="" class="size-10 rounded-xl bg-primario/10 p-1.5" />
           <p class="flex-1 text-lg font-bold text-noche">SIMAP</p>
           <button
             type="button"

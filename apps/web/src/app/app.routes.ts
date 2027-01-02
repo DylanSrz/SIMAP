@@ -1,6 +1,7 @@
 import { Route, Routes } from '@angular/router';
 import { permisoGuard, sesionGuard } from './core/auth/guards';
 import { SECCIONES } from './core/navegacion/secciones';
+import { rutasDesarrollo } from './desarrollo/desarrollo.routes';
 import { inicioGuard } from './features/inicio/inicio.guard';
 
 type RutaSeccion = (typeof SECCIONES)[number]['ruta'];
@@ -27,6 +28,7 @@ const rutasSecciones: Routes = SECCIONES.map(({ ruta, etiqueta, permisos }) => {
 });
 
 export const routes: Routes = [
+  ...rutasDesarrollo,
   {
     path: 'ingresar',
     title: 'Ingresar · SIMAP',

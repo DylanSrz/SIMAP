@@ -53,6 +53,10 @@
                 {
                   "replace": "src/environments/environment.ts",
                   "with": "src/environments/environment.development.ts"
+                },
+                {
+                  "replace": "src/app/desarrollo/desarrollo.routes.ts",
+                  "with": "src/app/desarrollo/desarrollo.routes.development.ts"
                 }
               ]
             }
