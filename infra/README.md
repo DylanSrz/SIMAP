@@ -156,11 +156,13 @@ El bucket es compartido: no subas documentos reales de una empresa.
 
 #### Reglas para el código
 
-- **Carpetas:** `manuales/`, `adjuntos/` y `notas-voz/`. El rol de la EC2 solo puede leer y subir ahí.
+- **Carpetas:** `manuales/`, `adjuntos/` y `notas-voz/`. El rol de la EC2 solo puede leer, subir y borrar ahí.
 - **Nombre del archivo:** genera la ruta en el servidor con un UUID (`manuales/<uuid>.pdf`). El nombre original va en la base.
 - **Duración:** firma por 5 minutos. El bucket rechaza cualquier URL firmada hace más de 10, aunque se pida más.
 - **Tipo:** incluye `Content-Type` en la firma; el navegador debe enviar el mismo.
+- **Sin sobrescribir:** incluye también `If-None-Match: *` en la firma; el navegador debe enviarlo. Sin él, la misma URL permite reemplazar un archivo ya validado. Si el archivo ya existe, S3 responde 412.
 - **Tamaño:** la URL no aplica por sí sola los límites de cada historia (50 MB para manuales, 10 MB para adjuntos). El backend debe comprobar el tamaño después de la subida, antes de guardar la ruta.
+- **Archivos rechazados:** si el archivo no pasa las validaciones, el backend lo borra y no guarda la ruta. S3 conserva la versión borrada 30 días. Si el navegador sube un archivo y nunca lo confirma, queda en el bucket sin ruta en la base; para el MVP lo aceptamos.
 - **Archivo inexistente:** para el rol de la EC2, S3 responde 403 en vez de 404, porque no puede listar el bucket.
 
 #### Cambiar la configuración
@@ -176,7 +178,7 @@ aws cloudformation deploy --template-file infra/aws/archivos-s3.yml \
   --region us-east-2 --profile simap
 ```
 
-Borrar un stack no borra su bucket ni sus archivos (`DeletionPolicy: Retain`).
+Borrar un stack no borra su bucket, sus archivos ni su política de seguridad (`DeletionPolicy: Retain`).
 
 #### Pendiente en el despliegue (#24)
 

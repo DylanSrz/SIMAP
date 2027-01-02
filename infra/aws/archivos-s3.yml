@@ -54,8 +54,9 @@ Resources:
         CorsRules:
           - AllowedOrigins: !Ref OrigenesPermitidos
             AllowedMethods: [GET, HEAD, PUT]
+            # If-None-Match evita sobrescribir un archivo ya subido.
             # Range permite que un visor de PDF pida solo las páginas que muestra.
-            AllowedHeaders: [Content-Type, Range]
+            AllowedHeaders: [Content-Type, If-None-Match, Range]
             ExposedHeaders: [Accept-Ranges, Content-Length, Content-Range, ETag]
             MaxAge: 3000
       Tags:
@@ -64,6 +65,9 @@ Resources:
 
   PoliticaBucket:
     Type: AWS::S3::BucketPolicy
+    # Se conserva junto con el bucket para que nunca quede sin estas reglas.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Bucket: !Ref Bucket
       PolicyDocument:
@@ -104,7 +108,8 @@ Resources:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
-                Action: [s3:GetObject, s3:PutObject]
+                # DeleteObject: el backend borra los archivos que rechaza.
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
                 Resource:
                   - !Sub "${Bucket.Arn}/manuales/*"
                   - !Sub "${Bucket.Arn}/adjuntos/*"

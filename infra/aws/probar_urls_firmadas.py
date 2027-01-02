@@ -13,6 +13,8 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import boto3
 from botocore.config import Config
@@ -55,6 +57,13 @@ def main():
         fallos += not correcto
         print(f"{'OK   ' if correcto else 'FALLA'} {nombre} ({detalle})")
 
+    def descarga_firmada_hace(minutos):
+        """URL válida por una hora, firmada con una fecha pasada para no tener que esperar."""
+        momento = datetime.now(UTC) - timedelta(minutes=minutos)
+        # Con boto3[crt], la firma toma la hora de este módulo.
+        with patch("botocore.crt.auth.get_current_datetime", return_value=momento):
+            return s3.generate_presigned_url("get_object", Params=objeto, ExpiresIn=3600)
+
     def preflight(origen):
         """Pregunta previa (OPTIONS) que hace el navegador antes de un PUT a otro dominio."""
         return pedir(
@@ -63,20 +72,31 @@ def main():
             encabezados={
                 "Origin": origen,
                 "Access-Control-Request-Method": "PUT",
-                "Access-Control-Request-Headers": "content-type",
+                "Access-Control-Request-Headers": "content-type,if-none-match",
             },
         )
 
     try:
-        # El tipo de archivo queda dentro de la firma: subir con otro tipo se rechaza.
+        # El tipo y If-None-Match quedan dentro de la firma: el navegador debe enviarlos igual.
         url_subida = s3.generate_presigned_url(
-            "put_object", Params={**objeto, "ContentType": TIPO}, ExpiresIn=300
+            "put_object",
+            Params={**objeto, "ContentType": TIPO, "IfNoneMatch": "*"},
+            ExpiresIn=300,
         )
-        estado, _, _ = pedir(url_subida, "PUT", CONTENIDO, {"Content-Type": "text/html"})
+        firmados = {"Content-Type": TIPO, "If-None-Match": "*"}
+
+        otro_tipo = {**firmados, "Content-Type": "text/html"}
+        estado, _, _ = pedir(url_subida, "PUT", CONTENIDO, otro_tipo)
         comprobar("Rechaza subir con otro tipo de archivo", estado == 403, estado)
 
         estado, _, _ = pedir(url_subida, "PUT", CONTENIDO, {"Content-Type": TIPO})
+        comprobar("Rechaza subir sin If-None-Match", estado == 403, estado)
+
+        estado, _, _ = pedir(url_subida, "PUT", CONTENIDO, firmados)
         comprobar("Sube con URL firmada", estado == 200, estado)
+
+        estado, _, _ = pedir(url_subida, "PUT", b"otro contenido", firmados)
+        comprobar("Rechaza sobrescribir con la misma URL", estado == 412, estado)
 
         url_descarga = s3.generate_presigned_url("get_object", Params=objeto, ExpiresIn=300)
         estado, cuerpo, _ = pedir(url_descarga)
@@ -90,6 +110,17 @@ def main():
         estado, cuerpo, _ = pedir(url_corta)
         comprobar(
             "Rechaza una URL vencida", estado == 403 and b"expired" in cuerpo.lower(), estado
+        )
+
+        # Las dos URLs valen una hora: lo que cambia es el tope de la política del bucket.
+        estado, _, _ = pedir(descarga_firmada_hace(minutos=9))
+        comprobar("Acepta una URL firmada hace 9 minutos", estado == 200, estado)
+
+        estado, cuerpo, _ = pedir(descarga_firmada_hace(minutos=11))
+        comprobar(
+            "Rechaza una URL firmada hace 11 minutos",
+            estado == 403 and b"AccessDenied" in cuerpo,
+            estado,
         )
 
         estado, _, encabezados = preflight(args.origen)
