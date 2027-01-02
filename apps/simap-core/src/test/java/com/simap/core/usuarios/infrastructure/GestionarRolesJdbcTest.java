@@ -138,7 +138,7 @@ class GestionarRolesJdbcTest {
     }
 
     @Test
-    void protegeElSistemaYConservaLasMarcasAlEditarUnaPlantillaConUsuarios() {
+    void protegeElSistemaYConservaLasMarcasAlEditarUnaPlantillaSinUsuarios() {
         Rol admin = roles.listar().getFirst();
         assertThat(admin.esSistema()).isTrue();
         assertThat(admin.esPlantilla()).isFalse();
@@ -149,12 +149,22 @@ class GestionarRolesJdbcTest {
 
         Rol plantilla = roles.listar().getLast();
         transaccion.executeWithoutResult(estado -> {
-            asociarUsuario(plantilla.id(), true);
             roles.editar(plantilla.id(), "Operador local", "Turno C", true, LECTURA);
             assertThat(roles.consultar(plantilla.id())).isEqualTo(
                     new Rol(plantilla.id(), "Operador local", "Turno C", false, true, true, LECTURA));
             estado.setRollbackOnly();
         });
+        assertThat(roles.consultar(plantilla.id())).isEqualTo(plantilla);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void impideEditarUnaPlantillaConUsuariosActivosOInactivos(boolean activo) {
+        Rol plantilla = roles.listar().getLast();
+        asociarUsuario(plantilla.id(), activo);
+
+        assertThatThrownBy(() -> roles.editar(plantilla.id(), "Operador local", "Turno C", false, LECTURA))
+                .isInstanceOf(RolConUsuariosAsociadosException.class);
         assertThat(roles.consultar(plantilla.id())).isEqualTo(plantilla);
     }
 
@@ -171,15 +181,17 @@ class GestionarRolesJdbcTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void impideEliminarUnRolConUsuariosYTraduceLaRestriccionReferencial(boolean activo) {
+    void permiteEditarUnRolPersonalizadoConUsuariosPeroImpideEliminarlo(boolean activo) {
         Rol rol = roles.crear("Operador auxiliar", "", LECTURA);
         asociarUsuario(rol.id(), activo);
+        Rol editado = roles.editar(rol.id(), "Operador local", "Turno C", false, GESTION);
         assertThatThrownBy(() -> roles.eliminar(rol.id())).isInstanceOf(RolConUsuariosAsociadosException.class);
         assertThatThrownBy(() -> escritura.ejecutar(() -> {
             repositorio.eliminar(rol.id());
             return null;
         })).isInstanceOf(RolConUsuariosAsociadosException.class).hasCauseInstanceOf(DataIntegrityViolationException.class);
-        assertThat(roles.consultar(rol.id())).isEqualTo(rol);
+        assertThat(roles.consultar(rol.id())).isEqualTo(
+                new Rol(editado.id(), "Operador local", "Turno C", false, false, false, GESTION));
     }
 
     @Test

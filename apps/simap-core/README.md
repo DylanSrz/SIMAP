@@ -222,6 +222,10 @@ Todas estas rutas requieren `ROL_GESTIONAR`. Los objetos de rol incluyen `id`, `
 
 Las entradas inválidas devuelven `400`, los roles inexistentes `404` y los conflictos de nombre o de negocio `409`. Los cuerpos de error incluyen un campo `mensaje`.
 
+Los roles de sistema son inmutables. Una plantilla se puede editar cuando carece de usuarios asociados. Los roles personalizados se pueden editar aunque tengan usuarios asociados. Cualquier asociación, incluso con un usuario inactivo, impide eliminar el rol.
+
+Si se retira `ROL_GESTIONAR` de un rol, un JWT emitido antes del cambio puede seguir autorizando operaciones de gestión de roles hasta su vencimiento. Un JWT emitido después del cambio refleja los permisos actualizados. La protección del último gestor activo consulta el estado vigente de la base en cada escritura.
+
 ## Escrituras de roles y usuarios (HU #33 y #32)
 
 Cada alta, edición o eliminación de roles pasa por `EjecutarEscrituraRoles`. Las operaciones de la HU #32 que cambien la actividad, la existencia o el rol de un usuario deberán usar el mismo protocolo.

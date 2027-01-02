@@ -35,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.net.URI;
+import java.sql.SQLException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -96,7 +97,8 @@ class RolesController {
     @ApiResponse(responseCode = "200", description = "Rol actualizado", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "Identificador o solicitud inválidos")
     @ApiResponse(responseCode = "404", description = "Rol inexistente")
-    @ApiResponse(responseCode = "409", description = "Rol de sistema, nombre duplicado o ausencia de un gestor activo")
+    @ApiResponse(responseCode = "409", description = "Rol de sistema, plantilla con usuarios asociados, nombre "
+            + "duplicado o ausencia de un gestor activo")
     RolRespuesta editar(@PathVariable long id, @RequestBody JsonNode cuerpo) {
         validarCampos(cuerpo, CAMPOS_EDICION);
         JsonNode activo = cuerpo.path("activo");
@@ -164,8 +166,21 @@ class RolesController {
         if (error instanceof AccessDeniedException || error instanceof AuthenticationException) {
             throw error;
         }
-        LOG.error("Error inesperado al gestionar roles", error);
+        registrarFallo(error);
         return responderError(HttpStatus.INTERNAL_SERVER_ERROR, "No se pudo completar la operación de roles.");
+    }
+
+    private static void registrarFallo(RuntimeException error) {
+        for (Throwable causa = error; causa != null; causa = causa.getCause()) {
+            if (causa instanceof SQLException sql) {
+                String estado = sql.getSQLState();
+                if (estado != null && estado.matches("[A-Z0-9]{5}")) {
+                    LOG.error("Error inesperado al gestionar roles (SQLState {})", estado);
+                    return;
+                }
+            }
+        }
+        LOG.error("Error inesperado al gestionar roles");
     }
 
     private static ResponseEntity<ErrorRespuesta> responderError(HttpStatus estado, String mensaje) {

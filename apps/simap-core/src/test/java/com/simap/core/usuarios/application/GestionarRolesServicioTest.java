@@ -122,19 +122,40 @@ class GestionarRolesServicioTest {
         verify(repositorio, never()).actualizar(any());
     }
 
-    @Test
-    void editaUnaPlantillaAunqueTengaUsuariosYExcluyeSuPropioNombreDeLaBusqueda() {
-        Rol plantilla = new Rol(4L, "OPERADOR", "", false, true, true, PERMISOS_GESTOR);
-        Rol editada = new Rol(4L, "Operador", "Turno nocturno", false, true, false, PERMISOS_LECTURA);
-        when(repositorio.buscarPorId(4L)).thenReturn(Optional.of(plantilla));
-        when(usuarios.tieneUsuariosAsociados(4L)).thenReturn(true);
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void editaUnaPlantillaSinUsuariosOUnRolPersonalizadoConUsuarios(boolean plantilla) {
+        Rol existente = new Rol(4L, "OPERADOR", "", false, plantilla, true, PERMISOS_GESTOR);
+        Rol editada = new Rol(4L, "Operador", "Turno nocturno", false, plantilla, false, PERMISOS_LECTURA);
+        when(repositorio.buscarPorId(4L)).thenReturn(Optional.of(existente));
+        when(usuarios.tieneUsuariosAsociados(4L)).thenReturn(!plantilla);
         when(repositorio.actualizar(editada)).thenReturn(editada);
         hayGestorActivo();
 
         assertSame(editada, servicio.editar(4L, " Operador ", "Turno nocturno", false, PERMISOS_LECTURA));
 
         verify(repositorio).existePorClaveNombre("operador", 4L);
-        verify(usuarios, never()).tieneUsuariosAsociados(4L);
+        if (plantilla) {
+            verify(usuarios).tieneUsuariosAsociados(4L);
+        } else {
+            verify(usuarios, never()).tieneUsuariosAsociados(4L);
+        }
+    }
+
+    @Test
+    void rechazaEditarUnaPlantillaConUsuariosAsociados() {
+        Rol plantilla = new Rol(4L, "OPERADOR", "", false, true, true, PERMISOS_LECTURA);
+        when(repositorio.buscarPorId(4L)).thenReturn(Optional.of(plantilla));
+        when(usuarios.tieneUsuariosAsociados(4L)).thenReturn(true);
+
+        assertThrows(RolConUsuariosAsociadosException.class,
+                () -> servicio.editar(4L, "Operador local", "", false, PERMISOS_LECTURA));
+
+        var orden = inOrder(escritura, repositorio, usuarios);
+        orden.verify(escritura).ejecutar(any());
+        orden.verify(repositorio).buscarPorId(4L);
+        orden.verify(usuarios).tieneUsuariosAsociados(4L);
+        verify(repositorio, never()).actualizar(any());
     }
 
     @Test

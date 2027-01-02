@@ -4,11 +4,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.simap.core.SoportePostgresTest;
 import com.simap.core.usuarios.application.GestionarRoles;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -19,6 +23,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.SQLException;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
 @Transactional(isolation = Isolation.READ_COMMITTED)
 class RolesRestIntegracionTest extends SoportePostgresTest {
 
@@ -151,8 +157,36 @@ class RolesRestIntegracionTest extends SoportePostgresTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.mensaje").value("Ya existe un rol con ese nombre."));
         asociarUsuario(id, false);
+        mvc.perform(json(put(ROLES + "/" + id), EDICION).with(tokenConPermisos(GESTIONAR)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nombre").value("Coordinador"));
         mvc.perform(delete(ROLES + "/" + id).with(tokenConPermisos(GESTIONAR)))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.mensaje", containsString("usuarios asociados")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void rechazaEditarUnaPlantillaConUsuariosActivosOInactivos(boolean activo) throws Exception {
+        long id = jdbc.queryForObject("SELECT id FROM rol WHERE nombre = 'OPERADOR'", Long.class);
+        asociarUsuario(id, activo);
+        String detalle = ROLES + "/" + id;
+        String original = mvc.perform(get(detalle).with(tokenConPermisos(GESTIONAR)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        mvc.perform(json(put(detalle), EDICION).with(tokenConPermisos(GESTIONAR)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.mensaje", containsString("usuarios asociados")));
+        mvc.perform(delete(detalle).with(tokenConPermisos(GESTIONAR)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.mensaje", containsString("usuarios asociados")));
+        mvc.perform(get(detalle).with(tokenConPermisos(GESTIONAR)))
+                .andExpect(status().isOk()).andExpect(content().json(original));
+    }
+
+    @Test
+    void permiteEditarUnaPlantillaSinUsuariosYConservaSuMarca() throws Exception {
+        long id = jdbc.queryForObject("SELECT id FROM rol WHERE nombre = 'OPERADOR'", Long.class);
+        mvc.perform(json(put(ROLES + "/" + id), EDICION).with(tokenConPermisos(GESTIONAR)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.esPlantilla").value(true))
+                .andExpect(jsonPath("$.nombre").value("Coordinador"));
     }
 
     @Test
@@ -179,14 +213,25 @@ class RolesRestIntegracionTest extends SoportePostgresTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.mensaje", containsString(GESTIONAR)));
     }
 
-    @Test
-    void sanitizaElErrorInesperadoDePersistencia() throws Exception {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"08006", "08006 detalle no seguro"})
+    void sanitizaElErrorInesperadoDePersistencia(String estado, CapturedOutput salida) throws Exception {
         var servicio = mock(GestionarRoles.class);
-        when(servicio.listar()).thenThrow(new DataAccessResourceFailureException("detalle SQL de prueba"));
+        when(servicio.listar()).thenThrow(new DataAccessResourceFailureException("sentencia SQL privada",
+                new SQLException("detalle privado del controlador", estado)));
         MockMvcBuilders.standaloneSetup(new RolesController(servicio)).build()
                 .perform(get(ROLES))
                 .andExpect(status().isInternalServerError())
                 .andExpect(content().json("{\"mensaje\":\"No se pudo completar la operación de roles.\"}"));
+        assertThat(salida.getAll()).contains("Error inesperado al gestionar roles")
+                .doesNotContain("sentencia SQL privada", "detalle privado del controlador", "detalle no seguro",
+                        "DataAccessResourceFailureException", "SQLException");
+        if ("08006".equals(estado)) {
+            assertThat(salida.getAll()).contains("(SQLState 08006)");
+        } else {
+            assertThat(salida.getAll()).doesNotContain("SQLState");
+        }
     }
 
     private long crearRol(String cuerpo) throws Exception {

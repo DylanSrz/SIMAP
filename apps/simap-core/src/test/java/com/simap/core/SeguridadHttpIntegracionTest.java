@@ -6,10 +6,13 @@ import com.simap.core.usuarios.application.GeneradorHashContrasena;
 import com.simap.core.usuarios.application.RepositorioIdentidadesAutenticacion;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
+import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -22,9 +25,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.SqlArrayValue;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -39,8 +47,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -51,10 +64,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
@@ -67,6 +84,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -90,6 +108,9 @@ class SeguridadHttpIntegracionTest extends SoportePostgresTest {
     private static final String TOKEN_SOLICITUD_INVALIDA = "token-ficticio-invalid-request";
     private static final String VER = "MAQUINA_VER";
     private static final String GESTIONAR = "MAQUINA_GESTIONAR";
+    private static final String ROLES = "/api/v1/roles";
+    private static final String ROL_GESTIONAR = "ROL_GESTIONAR";
+    private static final String AREA_GESTIONAR = "AREA_GESTIONAR";
 
     private final List<Long> usuariosPrueba = new ArrayList<>();
     private final List<Long> rolesPrueba = new ArrayList<>();
@@ -106,8 +127,12 @@ class SeguridadHttpIntegracionTest extends SoportePostgresTest {
     private JwtEncoder codificador;
     @Autowired
     private JwtDecoder decodificador;
-    @Autowired
+    @MockitoSpyBean
     private Clock relojAplicacion;
+    @Autowired
+    private WebApplicationContext contextoWeb;
+    @Autowired
+    private PlatformTransactionManager gestorTransacciones;
 
     @MockitoSpyBean
     private RepositorioIdentidadesAutenticacion repositorio;
@@ -415,9 +440,7 @@ class SeguridadHttpIntegracionTest extends SoportePostgresTest {
     void unRolPersonalizadoPuedeGestionarRolesConElPermisoEmitidoEnElLogin() throws Exception {
         long rol = crearRol("COORDINADOR_DE_TURNO", true, "ROL_GESTIONAR");
         crearUsuario(CORREO_ACTIVO, rol, true, true, generador.generar(CLAVE_PRUEBA));
-        var respuesta = mvc.perform(login(CORREO_ACTIVO, CLAVE_PRUEBA)).andExpect(status().isOk())
-                .andReturn().getResponse();
-        String bearer = "Bearer " + mapper.readTree(respuesta.getContentAsString()).path("token").textValue();
+        String bearer = "Bearer " + tokenDeLogin();
 
         mvc.perform(get("/api/v1/roles").header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isOk());
@@ -425,6 +448,99 @@ class SeguridadHttpIntegracionTest extends SoportePostgresTest {
                 .andExpect(status().isOk());
         mvc.perform(get("/api/v1/areas").header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void conservaElPermisoDelJwtAnteriorHastaExpirarYElNuevoReflejaElCambio() throws Exception {
+        long rol = crearRol("GESTOR_TEMPORAL", true, ROL_GESTIONAR, VER);
+        long usuario = crearUsuario(CORREO_ACTIVO, rol, true, true, generador.generar(CLAVE_PRUEBA));
+        String anterior = tokenDeLogin();
+        var jwtAnterior = decodificador.decode(anterior);
+        assertThat(jwtAnterior.getClaimAsStringList("permisos")).containsExactlyInAnyOrder(ROL_GESTIONAR, VER);
+        String detalle = ROLES + "/" + rol;
+        String cambio = """
+                {"nombre":"Gestor temporal","descripcion":"Permiso retirado","activo":true,"permisos":["MAQUINA_VER"]}
+                """;
+
+        var transaccion = new TransactionTemplate(gestorTransacciones);
+        transaccion.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        transaccion.executeWithoutResult(estado -> {
+            jdbc.update("UPDATE usuario SET activo = false WHERE id <> ? AND activo", usuario);
+            assertDoesNotThrow(() -> mvc.perform(json(put(detalle), cambio)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + anterior))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.mensaje", containsString(ROL_GESTIONAR))));
+            estado.setRollbackOnly();
+        });
+        mvc.perform(get(detalle).header(HttpHeaders.AUTHORIZATION, "Bearer " + anterior))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.permisos", hasItem(ROL_GESTIONAR)));
+
+        mvc.perform(json(put(detalle), cambio).header(HttpHeaders.AUTHORIZATION, "Bearer " + anterior))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.permisos[0]").value(VER));
+
+        String nuevo = tokenDeLogin();
+        assertThat(decodificador.decode(nuevo).getClaimAsStringList("permisos")).containsExactly(VER);
+        mvc.perform(json(put(detalle), cambio).header(HttpHeaders.AUTHORIZATION, "Bearer " + nuevo))
+                .andExpect(status().isForbidden());
+        mvc.perform(json(put(detalle), cambio.replace("Permiso retirado", "Cambio con JWT anterior"))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + anterior))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.descripcion").value("Cambio con JWT anterior"));
+
+        doReturn(jwtAnterior.getExpiresAt()).when(relojAplicacion).instant();
+        mvc.perform(get(detalle).header(HttpHeaders.AUTHORIZATION, "Bearer " + anterior))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("invalid_token")));
+    }
+
+    @ParameterizedTest(name = "{0} {1} exige {2} por método")
+    @MethodSource("operacionesProtegidas")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    void compruebaLaAutorizacionPorMetodoSinFiltros(HttpMethod metodo, String ruta, String permiso, String cuerpo) {
+        var mvcSinFiltros = MockMvcBuilders.webAppContextSetup(contextoWeb).build();
+        var autoridades = Stream.of(VER, GESTIONAR, ROL_GESTIONAR, AREA_GESTIONAR)
+                .filter(codigo -> !codigo.equals(permiso)).map(SimpleGrantedAuthority::new).toList();
+        var contexto = SecurityContextHolder.createEmptyContext();
+        contexto.setAuthentication(UsernamePasswordAuthenticationToken.authenticated("42", null, autoridades));
+        SecurityContextHolder.setContext(contexto);
+        try {
+            var solicitud = request(metodo, ruta);
+            if (cuerpo != null) {
+                json(solicitud, cuerpo);
+            }
+            assertThatThrownBy(() -> mvcSinFiltros.perform(solicitud))
+                    .isInstanceOf(ServletException.class)
+                    .hasRootCauseInstanceOf(AccessDeniedException.class);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private static Stream<Arguments> operacionesProtegidas() {
+        String detalle = ROLES + "/1";
+        String altaRol = "{\"nombre\":\"Rol de prueba\",\"descripcion\":\"\",\"permisos\":[\"MAQUINA_VER\"]}";
+        String edicionRol = "{\"nombre\":\"Rol de prueba\",\"descripcion\":\"\","
+                + "\"activo\":true,\"permisos\":[\"MAQUINA_VER\"]}";
+        String areas = "/api/v1/areas";
+        String area = areas + "/1";
+        return Stream.of(
+                Arguments.of(HttpMethod.GET, ROLES, ROL_GESTIONAR, null),
+                Arguments.of(HttpMethod.GET, detalle, ROL_GESTIONAR, null),
+                Arguments.of(HttpMethod.GET, "/api/v1/permisos", ROL_GESTIONAR, null),
+                Arguments.of(HttpMethod.POST, ROLES, ROL_GESTIONAR, altaRol),
+                Arguments.of(HttpMethod.PUT, detalle, ROL_GESTIONAR, edicionRol),
+                Arguments.of(HttpMethod.DELETE, detalle, ROL_GESTIONAR, null),
+                Arguments.of(HttpMethod.GET, areas, AREA_GESTIONAR, null),
+                Arguments.of(HttpMethod.GET, area, AREA_GESTIONAR, null),
+                Arguments.of(HttpMethod.POST, areas, AREA_GESTIONAR, "{\"codigo\":\"PRUEBA\",\"nombre\":\"Prueba\"}"),
+                Arguments.of(HttpMethod.PATCH, area, AREA_GESTIONAR, "{\"nombre\":\"Prueba\"}"),
+                Arguments.of(HttpMethod.PATCH, area + "/desactivar", AREA_GESTIONAR, null),
+                Arguments.of(HttpMethod.GET, LECTURAS, VER, null),
+                Arguments.of(HttpMethod.GET, LECTURAS + "/actual", VER, null),
+                Arguments.of(HttpMethod.GET, LECTURAS + "/stream", VER, null),
+                Arguments.of(HttpMethod.GET, UMBRALES, VER, null),
+                Arguments.of(HttpMethod.PUT, UMBRALES, GESTIONAR, "{\"temperaturaAlertaC\":70}"),
+                Arguments.of(HttpMethod.GET, "/api/v1/lecturas/recientes", VER, null),
+                Arguments.of(HttpMethod.GET, "/api/v1/referencia/maquinas/MOT-01/requisito-manual", VER, null));
     }
 
     @Test
@@ -452,6 +568,12 @@ class SeguridadHttpIntegracionTest extends SoportePostgresTest {
                 return solicitud;
             })).andExpect(status().isUnauthorized());
         }
+    }
+
+    private String tokenDeLogin() throws Exception {
+        var respuesta = mvc.perform(login(CORREO_ACTIVO, CLAVE_PRUEBA)).andExpect(status().isOk())
+                .andReturn().getResponse();
+        return mapper.readTree(respuesta.getContentAsString()).path("token").textValue();
     }
 
     private MockHttpServletRequestBuilder login(String correo, String contrasena) throws Exception {

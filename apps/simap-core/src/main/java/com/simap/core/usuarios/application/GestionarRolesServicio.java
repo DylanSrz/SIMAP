@@ -66,6 +66,9 @@ public final class GestionarRolesServicio implements GestionarRoles {
             } catch (IllegalArgumentException error) {
                 throw new EntradaRolInvalidaException(error);
             }
+            if (existente.esPlantilla() && usuarios.tieneUsuariosAsociados(rolId)) {
+                throw new RolConUsuariosAsociadosException(rolId);
+            }
             validarDefinicion(editado);
             return repositorio.actualizar(editado);
         });
