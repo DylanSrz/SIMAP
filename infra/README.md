@@ -122,6 +122,72 @@ Modelos evaluados antes de medir en AWS. El WER es el porcentaje de palabras dis
 
 Límites de la medición: una sola voz y cuatro notas de prueba. La severidad sugerida cambió entre ejecuciones, así que siempre la confirma una persona (regla 12).
 
+### Archivos en S3
+
+Los manuales, adjuntos y notas de voz viven en un bucket privado. PostgreSQL solo guarda la ruta (`s3_key`). El navegador sube y descarga directo a S3 con una **URL firmada** que entrega `simap-core`; el archivo no pasa por la API.
+
+| Archivo | Para qué |
+| --- | --- |
+| [`aws/archivos-s3.yml`](aws/archivos-s3.yml) | Plantilla de CloudFormation: bucket, CORS, política y rol de la EC2 |
+| [`aws/crear-rol-cloudformation.sh`](aws/crear-rol-cloudformation.sh) | Crea el rol con el que CloudFormation despliega. Una vez por cuenta |
+| [`aws/probar_urls_firmadas.py`](aws/probar_urls_firmadas.py) | Prueba el bucket como lo haría el navegador |
+
+| Ambiente | Stack | Quién accede |
+| --- | --- | --- |
+| Desarrollo local | `simap-archivos-dev` | Cada integrante con su sesión de `aws login` |
+| AWS | `simap-archivos-prod` | La EC2 con su rol de instancia, sin claves |
+
+#### Usarlo en local
+
+Usamos un bucket de desarrollo en vez de MinIO: se comporta igual que producción y no agrega otro servicio. Con la sesión iniciada (ver [Cuenta de AWS](#cuenta-de-aws)), consulta el nombre del bucket:
+
+```bash
+aws cloudformation describe-stacks --stack-name simap-archivos-dev \
+  --region us-east-2 --profile simap \
+  --query "Stacks[0].Outputs[?OutputKey=='NombreBucket'].OutputValue" --output text
+```
+
+Ese valor va en `SIMAP_S3_BUCKET`, y la región en `AWS_REGION=us-east-2`. Para comprobar tu acceso (necesita [uv](https://docs.astral.sh/uv/)):
+
+```bash
+uv run infra/aws/probar_urls_firmadas.py <bucket>
+```
+
+El bucket es compartido: no subas documentos reales de una empresa.
+
+#### Reglas para el código
+
+- **Carpetas:** `manuales/`, `adjuntos/` y `notas-voz/`. El rol de la EC2 solo puede leer, subir y borrar ahí.
+- **Nombre del archivo:** genera la ruta en el servidor con un UUID (`manuales/<uuid>.pdf`). El nombre original va en la base.
+- **Duración:** firma por 5 minutos. El bucket rechaza cualquier URL firmada hace más de 10, aunque se pida más.
+- **Tipo:** incluye `Content-Type` en la firma; el navegador debe enviar el mismo.
+- **Sin sobrescribir:** incluye también `If-None-Match: *` en la firma; el navegador debe enviarlo. Sin él, la misma URL permite reemplazar un archivo ya validado. Si el archivo ya existe, S3 responde 412.
+- **Tamaño:** la URL no aplica por sí sola los límites de cada historia (50 MB para manuales, 10 MB para adjuntos). El backend debe comprobar el tamaño después de la subida, antes de guardar la ruta.
+- **Archivos rechazados:** si el archivo no pasa las validaciones, el backend lo borra y no guarda la ruta. S3 conserva la versión borrada 30 días. Si el navegador sube un archivo y nunca lo confirma, queda en el bucket sin ruta en la base; para el MVP lo aceptamos.
+- **Archivo inexistente:** para el rol de la EC2, S3 responde 403 en vez de 404, porque no puede listar el bucket.
+
+#### Cambiar la configuración
+
+Desde la raíz del repositorio. La primera vez en la cuenta, ejecuta antes `./infra/aws/crear-rol-cloudformation.sh`, que también imprime el ARN del rol.
+
+```bash
+aws cloudformation deploy --template-file infra/aws/archivos-s3.yml \
+  --stack-name simap-archivos-prod \
+  --parameter-overrides Ambiente=prod OrigenesPermitidos=http://localhost:4200 \
+  --capabilities CAPABILITY_IAM \
+  --role-arn <arn-del-rol> --tags proyecto=simap \
+  --region us-east-2 --profile simap
+```
+
+Borrar un stack no borra su bucket, sus archivos ni su política de seguridad (`DeletionPolicy: Retain`).
+
+#### Pendiente en el despliegue (#24)
+
+1. Cambiar `OrigenesPermitidos` de `simap-archivos-prod` por el dominio de Amplify, con `https://` y sin barra final.
+2. Asignar a la EC2 el perfil de instancia que aparece en la salida `NombrePerfilEc2`.
+3. Configurar en la EC2 `HttpPutResponseHopLimit=2`: con el valor 1, los contenedores no alcanzan las credenciales del rol.
+4. Comprobar desde un contenedor de la EC2 que se puede subir y leer un archivo.
+
 ### Cuenta de AWS
 
 | Tema | Decisión |
